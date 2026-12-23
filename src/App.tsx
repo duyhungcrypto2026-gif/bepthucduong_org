@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter, TopBar } from './components/EditorialParts';
+import { OfflineIndicator } from './components/PwaControls';
 import { api } from './lib/api';
 import { AdminPage } from './pages/AdminPage';
 import { ArchivePage, MasterDetailPage } from './pages/ArchivePage';
@@ -120,6 +121,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F6F1] text-[#1B1A17]">
       <TopBar currentPath={currentPath} onNavigate={navigate} />
+      <OfflineIndicator />
       <main className="flex-1">{renderPage()}</main>
       <SiteFooter onNavigate={navigate} />
     </div>

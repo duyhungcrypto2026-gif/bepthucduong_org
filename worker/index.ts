@@ -4,6 +4,7 @@ import { createGeminiDrafter } from '../core/ai/geminiDrafter';
 import { AdminAuthGuard } from '../core/application/auth';
 import { BepThucDuongService } from '../core/application/service';
 import { createApiApp } from '../core/http/app';
+import { injectSeoIntoHtml, type SeoPayload } from '../core/http/seoHtml';
 
 export interface WorkerEnv {
   DB: D1Database;
@@ -16,8 +17,15 @@ export interface WorkerEnv {
   AI_DAILY_LIMIT?: string;
 }
 
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+interface CfHtmlRewriterElement {
+  setInnerContent(content: string): void;
+  setAttribute(name: string, value: string): void;
+  append(content: string, options?: { html?: boolean }): void;
+}
+
+interface CfHtmlRewriter {
+  on(selector: string, handlers: { element?: (el: CfHtmlRewriterElement) => void }): CfHtmlRewriter;
+  transform(response: Response): Response;
 }
 
 function buildService(env: WorkerEnv) {
@@ -47,7 +55,6 @@ export default {
       return apiApp.fetch(request);
     }
 
-    // Serve SPA static asset with D1-driven SEO/GEO metadata injection
     if (!env.ASSETS) {
       return new Response('Assets binding not configured', { status: 404 });
     }
@@ -60,38 +67,49 @@ export default {
 
     const apiApp = createApiApp({ service, auth, baseUrl });
     const seoRes = await apiApp.fetch(new Request(`${baseUrl}/api/seo?path=${encodeURIComponent(url.pathname)}`));
-    const seoData = seoRes.ok
-      ? ((await seoRes.json()) as {
-          meta: { title: string; description: string; canonical_url: string; noindex: boolean };
-          jsonLd: unknown[];
-        })
-      : null;
-
+    const seoData = seoRes.ok ? ((await seoRes.json()) as SeoPayload) : null;
     if (!seoData) return assetResponse;
-
-    const html = await assetResponse.text();
-    const headAdditions = [
-      `<link rel="canonical" href="${escapeHtmlAttr(seoData.meta.canonical_url)}" />`,
-      seoData.meta.noindex ? '<meta name="robots" content="noindex, nofollow" />' : '',
-      ...seoData.jsonLd.map(
-        (schema) => `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`
-      ),
-    ]
-      .filter(Boolean)
-      .join('\n    ');
-
-    const rewritten = html
-      .replace(/<title>.*?<\/title>/s, `<title>${escapeHtmlAttr(seoData.meta.title)}</title>`)
-      .replace(
-        /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-        `<meta name="description" content="${escapeHtmlAttr(seoData.meta.description)}" />`
-      )
-      .replace('</head>', `    ${headAdditions}\n  </head>`);
 
     const headers = new Headers(assetResponse.headers);
     if (seoData.meta.noindex) {
       headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
+
+    // Use native Cloudflare HTMLRewriter when running on Workers runtime
+    const HtmlRewriterCtor = (globalThis as unknown as { HTMLRewriter?: new () => CfHtmlRewriter }).HTMLRewriter;
+    if (typeof HtmlRewriterCtor === 'function') {
+      const jsonLdHtml = seoData.jsonLd
+        .map(
+          (schema) =>
+            `<script type="application/ld+json" data-btd-jsonld="true">${JSON.stringify(schema).replace(
+              /</g,
+              '\\u003c'
+            )}</script>`
+        )
+        .join('');
+
+      const rewriter = new HtmlRewriterCtor()
+        .on('title', { element(el) { el.setInnerContent(seoData.meta.title); } })
+        .on('meta[name="description"]', { element(el) { el.setAttribute('content', seoData.meta.description); } })
+        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', seoData.meta.title); } })
+        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', seoData.meta.description); } })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${seoData.meta.canonical_url.replace(/"/g, '&quot;')}" />`, { html: true });
+            if (seoData.meta.noindex) {
+              el.append('<meta name="robots" content="noindex, nofollow" />', { html: true });
+            }
+            if (jsonLdHtml) {
+              el.append(jsonLdHtml, { html: true });
+            }
+          },
+        });
+
+      const baseResp = new Response(assetResponse.body, { status: assetResponse.status, headers });
+      return rewriter.transform(baseResp);
+    }
+
+    const rewritten = injectSeoIntoHtml(await assetResponse.text(), seoData);
     return new Response(rewritten, { status: assetResponse.status, headers });
   },
 

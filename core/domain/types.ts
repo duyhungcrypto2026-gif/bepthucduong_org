@@ -237,6 +237,61 @@ export interface QuizResultRecord {
   created_at: string;
 }
 
+export interface BackupSnapshotMeta {
+  id: string;
+  label: string;
+  created_at: string;
+  counts: {
+    sources: number;
+    knowledge_units: number;
+    foods: number;
+    herbs: number;
+    recipes: number;
+    conditions: number;
+    articles: number;
+  };
+}
+
+export interface BackupExportPayload {
+  exported_at: string;
+  schema_version: string;
+  sources: Source[];
+  knowledge_units: KnowledgeUnit[];
+  foods: Food[];
+  herbs: Herb[];
+  recipes: Recipe[];
+  conditions: Condition[];
+  articles: Article[];
+  seo_metadata: SeoMetadata[];
+}
+
+export interface MonitoringSummary {
+  status: 'healthy';
+  checked_at: string;
+  uptime_seconds: number;
+  counts: {
+    foods: number;
+    herbs: number;
+    recipes: number;
+    conditions: number;
+    articles_published: number;
+    articles_pending: number;
+    sources: number;
+    knowledge_units: number;
+    media_assets: number;
+    audit_logs: number;
+  };
+  ai: {
+    used_today: number;
+    daily_limit: number;
+    stale_jobs_failed: number;
+  };
+  backups: {
+    snapshot_count: number;
+    latest_snapshot_at: string | null;
+  };
+}
+
 export interface Repository {
   // Read operations
   listSources(): Promise<Source[]>;
@@ -295,6 +350,12 @@ export interface Repository {
   saveMediaAsset(asset: Omit<MediaAsset, 'id' | 'created_at'>, bytes: Uint8Array): Promise<MediaAsset>;
   listMediaAssets(): Promise<MediaAsset[]>;
   getMediaAssetBytes(id: string): Promise<{ asset: MediaAsset; bytes: Uint8Array } | null>;
+
+  // Backups & Rollback
+  createSnapshot(label: string): Promise<BackupSnapshotMeta>;
+  listSnapshots(): Promise<BackupSnapshotMeta[]>;
+  restoreSnapshot(id: string): Promise<{ restored: BackupSnapshotMeta; indexed: number }>;
+  exportBackupData(): Promise<BackupExportPayload>;
 }
 
 export interface CacheStore {

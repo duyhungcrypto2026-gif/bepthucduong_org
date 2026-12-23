@@ -486,6 +486,12 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
     return c.json({ item: created }, 201);
   });
 
+  app.post('/api/admin/conditions', async (c) => {
+    const body = (await c.req.json()) as Parameters<BepThucDuongService['createCondition']>[0];
+    const created = await service.createCondition(body, 'admin');
+    return c.json({ item: created }, 201);
+  });
+
   app.post('/api/admin/articles', async (c) => {
     const body = (await c.req.json()) as Parameters<BepThucDuongService['createArticle']>[0];
     const created = await service.createArticle(body, 'admin');
@@ -554,6 +560,32 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
       'admin'
     );
     return c.json({ item: asset }, 201);
+  });
+
+  app.get('/api/admin/monitoring', async (c) => {
+    const summary = await service.getMonitoringSummary();
+    return c.json(summary);
+  });
+
+  app.get('/api/admin/backups', async (c) => {
+    const items = await service.listBackups();
+    return c.json({ items });
+  });
+
+  app.post('/api/admin/backups', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { label?: string };
+    const item = await service.createBackup(String(body.label ?? 'Bản sao lưu thủ công'), 'admin');
+    return c.json({ item }, 201);
+  });
+
+  app.post('/api/admin/backups/:id/restore', async (c) => {
+    const result = await service.restoreBackup(c.req.param('id'), 'admin');
+    return c.json(result);
+  });
+
+  app.get('/api/admin/backups/export', async (c) => {
+    const payload = await service.exportBackup('admin');
+    return c.json(payload);
   });
 
   return app;

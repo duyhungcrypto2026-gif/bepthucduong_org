@@ -2,12 +2,15 @@ import type {
   AiJob,
   Article,
   AuditLog,
+  BackupExportPayload,
+  BackupSnapshotMeta,
   ClassicalMaster,
   Condition,
   Food,
   Herb,
   KnowledgeUnit,
   MediaAsset,
+  MonitoringSummary,
   QuizQuestion,
   Recipe,
   SearchResult,
@@ -205,6 +208,12 @@ export const api = {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  createCondition: (token: string, payload: Record<string, unknown>) =>
+    requestJson<{ item: Condition }>('/api/admin/conditions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   createArticle: (token: string, payload: Record<string, unknown>) =>
     requestJson<{ item: Article }>('/api/admin/articles', {
       method: 'POST',
@@ -244,4 +253,27 @@ export const api = {
       body: form,
     });
   },
+  getAdminMonitoring: (token: string) =>
+    requestJson<MonitoringSummary>('/api/admin/monitoring', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  listBackups: (token: string) =>
+    requestJson<{ items: BackupSnapshotMeta[] }>('/api/admin/backups', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  createBackup: (token: string, label: string) =>
+    requestJson<{ item: BackupSnapshotMeta }>('/api/admin/backups', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label }),
+    }),
+  restoreBackup: (token: string, id: string) =>
+    requestJson<{ restored: BackupSnapshotMeta; indexed: number }>(`/api/admin/backups/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  exportBackup: (token: string) =>
+    requestJson<BackupExportPayload>('/api/admin/backups/export', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
 };

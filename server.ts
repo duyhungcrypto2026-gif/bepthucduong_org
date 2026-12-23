@@ -9,6 +9,7 @@ import { createGeminiDrafter } from './core/ai/geminiDrafter';
 import { AdminAuthGuard } from './core/application/auth';
 import { BepThucDuongService } from './core/application/service';
 import { createApiApp } from './core/http/app';
+import { injectSeoIntoHtml, type SeoPayload } from './core/http/seoHtml';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
@@ -17,7 +18,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Single backend core shared with Cloudflare Worker (using MemoryRepository in local/dev preview)
+  // Single backend core shared with Cloudflare Worker (MemoryRepository in local/dev preview)
   const repo = new MemoryRepository();
   const cache = new MemoryCacheStore();
   const dailyLimit = Number(process.env.AI_DAILY_LIMIT || 20) || 20;
@@ -27,7 +28,6 @@ async function startServer() {
   const baseUrl = process.env.APP_URL || `http://localhost:${PORT}`;
   const honoApp = createApiApp({ service, auth, baseUrl });
 
-  // Bridge Express requests for API & SEO system paths directly to the single Hono core
   const forwardToHono: express.RequestHandler = async (req, res, next) => {
     try {
       const protocol = req.protocol || 'http';
@@ -82,25 +82,70 @@ async function startServer() {
   app.get('/robots.txt', forwardToHono);
   app.get('/llms.txt', forwardToHono);
 
+  const loadSeoForPath = async (reqPath: string): Promise<SeoPayload | null> => {
+    try {
+      const seoRes = await honoApp.fetch(new Request(`${baseUrl}/api/seo?path=${encodeURIComponent(reqPath)}`));
+      if (!seoRes.ok) return null;
+      return (await seoRes.json()) as SeoPayload;
+    } catch {
+      return null;
+    }
+  };
+
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+
+    // Server-side SEO/JSON-LD injection even in dev mode so `curl` returns real JSON-LD per page
+    app.use(async (req, res, next) => {
+      const reqPath = new URL(req.originalUrl, 'http://localhost').pathname;
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || reqPath.includes('.')) {
+        return next();
+      }
+      try {
+        const templatePath = path.resolve(process.cwd(), 'index.html');
+        let html = fs.readFileSync(templatePath, 'utf-8');
+        html = await vite.transformIndexHtml(req.originalUrl, html);
+        const seo = await loadSeoForPath(reqPath);
+        if (seo) {
+          if (seo.meta.noindex) {
+            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+          }
+          html = injectSeoIntoHtml(html, seo);
+        }
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' });
+        if (req.method === 'HEAD') {
+          res.end();
+        } else {
+          res.end(html);
+        }
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (req, res) => {
-      if (req.path.startsWith('/admin')) {
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-      }
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', async (req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
-      } else {
+      if (!fs.existsSync(indexHtml)) {
         res.status(404).send('Build output not found. Run npm run build first.');
+        return;
       }
+      const reqPath = new URL(req.originalUrl, 'http://localhost').pathname;
+      let html = fs.readFileSync(indexHtml, 'utf-8');
+      const seo = await loadSeoForPath(reqPath);
+      if (seo) {
+        if (seo.meta.noindex) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        html = injectSeoIntoHtml(html, seo);
+      }
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
     });
   }
 

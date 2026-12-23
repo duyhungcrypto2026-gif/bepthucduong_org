@@ -5,6 +5,7 @@ import {
   MedicalSafetyBanner,
   YinYangScale,
 } from '../components/EditorialParts';
+import { PWAInstallButton } from '../components/PwaControls';
 import { api, type OverviewData } from '../lib/api';
 
 export function HomePage({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -87,7 +88,8 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void })
           </span>
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center gap-5">
+          <PWAInstallButton compact />
           <button
             type="button"
             onClick={() => onNavigate('/quy-trinh-bien-tap')}

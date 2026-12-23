@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Menu, Search, ShieldAlert, X } from 'lucide-react';
 import type { LicenceStatus, RiskLevel } from '../../core/domain/types';
+import { PWAInstallButton } from './PwaControls';
 
 export interface NavProps {
   currentPath: string;
@@ -301,6 +302,9 @@ export function SiteFooter({ onNavigate }: { onNavigate: (path: string) => void 
           <p className="text-xs text-[#6E695E]">
             Không thu thập dữ liệu sức khoẻ định danh cá nhân · Không quảng cáo thuốc hay thực phẩm chức năng.
           </p>
+          <div className="pt-1">
+            <PWAInstallButton />
+          </div>
         </div>
 
         <div className="space-y-2.5">

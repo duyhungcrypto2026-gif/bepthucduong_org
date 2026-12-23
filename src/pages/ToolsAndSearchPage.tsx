@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { Food, QuizQuestion, Recipe, SearchResult } from '../../core/domain/types';
+import { toAsciiFold } from '../../core/domain/ymyl';
 import { MedicalSafetyBanner } from '../components/EditorialParts';
 import { api } from '../lib/api';
 
@@ -48,8 +49,19 @@ export function ToolsPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [seasonRecipes, setSeasonRecipes] = useState<Recipe[]>([]);
   const [seasonFoods, setSeasonFoods] = useState<Food[]>([]);
 
+  // Tool 3: Taste & Health Goal Matcher
+  const [allRecipes, setAllRecipes] = useState<Recipe[]>([]);
+  const [allFoods, setAllFoods] = useState<Food[]>([]);
+  const [tastePref, setTastePref] = useState<'all' | 'thanh-mat' | 'on-am' | 'bui-hat'>('all');
+  const [goalPref, setGoalPref] = useState<string>('all');
+  const [avoidPref, setAvoidPref] = useState<string>('');
+
   useEffect(() => {
-    api.listQuizQuestions().then((res) => setQuestions(res.items));
+    Promise.all([api.listQuizQuestions(), api.listRecipes(), api.listFoods()]).then(([qRes, rRes, fRes]) => {
+      setQuestions(qRes.items);
+      setAllRecipes(rRes.items);
+      setAllFoods(fRes.items);
+    });
   }, []);
 
   useEffect(() => {
@@ -58,6 +70,45 @@ export function ToolsPage({ onNavigate }: { onNavigate: (path: string) => void }
       setSeasonFoods(fRes.items);
     });
   }, [season]);
+
+  const matchedRecipes = useMemo(() => {
+    return allRecipes.filter((r) => {
+      const hay = toAsciiFold(`${r.name} ${r.cooking_method} ${r.yin_yang_note} ${r.five_element_balance}`);
+      const goalHay = toAsciiFold(`${r.health_goal} ${r.target_organs} ${r.modern_evidence_note}`);
+      const avoidHay = toAsciiFold(r.who_should_avoid);
+
+      if (tastePref === 'thanh-mat' && !/(canh|hap|luoc|thanh|mat|luong|han|salat|cu sen|bi đao|bi dao)/.test(hay)) {
+        return false;
+      }
+      if (tastePref === 'on-am' && !/(chao|ham|ninh|sup|on|am|gung|nghe|tieu hoa)/.test(hay)) {
+        return false;
+      }
+      if (tastePref === 'bui-hat' && !/(gao lut|dau|me|hat|yen mach|ke|ngu coc)/.test(hay)) {
+        return false;
+      }
+      if (goalPref !== 'all' && !goalHay.includes(toAsciiFold(goalPref))) {
+        return false;
+      }
+      if (avoidPref && avoidHay.includes(toAsciiFold(avoidPref))) {
+        return false;
+      }
+      return true;
+    });
+  }, [allRecipes, tastePref, goalPref, avoidPref]);
+
+  const matchedFoods = useMemo(() => {
+    return allFoods.filter((f) => {
+      const text = toAsciiFold(`${f.name} ${f.flavors} ${f.category} ${f.modern_evidence_note} ${f.organs}`);
+      const cautionText = toAsciiFold(f.cautions);
+
+      if (tastePref === 'thanh-mat' && !['hàn', 'lương'].includes(f.nature)) return false;
+      if (tastePref === 'on-am' && !['ôn', 'nhiệt', 'bình'].includes(f.nature)) return false;
+      if (tastePref === 'bui-hat' && !/(ngu coc|dau|hat|me|cu)/.test(toAsciiFold(f.category))) return false;
+      if (goalPref !== 'all' && !text.includes(toAsciiFold(goalPref))) return false;
+      if (avoidPref && cautionText.includes(toAsciiFold(avoidPref))) return false;
+      return true;
+    });
+  }, [allFoods, tastePref, goalPref, avoidPref]);
 
   const answeredCount = Object.keys(answers).length;
   const allAnswered = questions.length > 0 && answeredCount === questions.length;
@@ -102,7 +153,7 @@ export function ToolsPage({ onNavigate }: { onNavigate: (path: string) => void }
       <header className="space-y-3 border-b border-[#DDD7CA] pb-6">
         <div className="text-xs font-mono text-[#57534A]">CÔNG CỤ TƯƠNG TÁC THAM KHẢO</div>
         <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#1B1A17]">
-          Trắc nghiệm thiên hướng thể trạng &amp; Gợi ý thực đơn theo mùa
+          Trắc nghiệm thể trạng, Thực đơn theo mùa &amp; Bộ lọc khẩu vị — mục tiêu
         </h1>
         <p className="text-[#4A463E] max-w-3xl leading-relaxed">
           Toàn bộ bài trắc nghiệm chạy trực tiếp trên trình duyệt của bạn, không gửi dữ liệu sức khoẻ lên máy chủ trừ khi
@@ -281,6 +332,126 @@ export function ToolsPage({ onNavigate }: { onNavigate: (path: string) => void }
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Tool 3: Taste & Health Goal Matcher */}
+      <section className="space-y-6 border-t border-[#DDD7CA] pt-10">
+        <div>
+          <h2 className="font-serif text-2xl font-semibold text-[#1B1A17]">
+            03. Bộ lọc &ldquo;Món hợp khẩu vị và mục tiêu&rdquo;
+          </h2>
+          <p className="text-sm text-[#57534A] mt-1">
+            Kết hợp khẩu vị mong muốn, mục tiêu phòng bệnh và nhóm cần tránh để tìm công thức cùng nguyên liệu phù hợp ngay
+            trong kho dữ liệu.
+          </p>
+        </div>
+
+        <div className="bg-white border border-[#DDD7CA] rounded-md p-6 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <label className="space-y-1.5 block">
+              <span className="font-mono text-[#57534A]">KHẨU VỊ / TÍNH KHÍ</span>
+              <select
+                value={tastePref}
+                onChange={(e) => setTastePref(e.target.value as typeof tastePref)}
+                className="w-full px-3 py-2.5 bg-[#F8F6F1] border border-[#CFC8B9] rounded-md text-sm text-[#1B1A17]"
+              >
+                <option value="all">Tất cả khẩu vị</option>
+                <option value="thanh-mat">Thanh mát, nhẹ bụng (canh, hấp, tính lương/hàn)</option>
+                <option value="on-am">Ôn ấm, êm dạ dày (cháo, hầm mềm, gừng nghệ)</option>
+                <option value="bui-hat">Bùi béo tự nhiên (ngũ cốc nguyên hạt, đậu, mè)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 block">
+              <span className="font-mono text-[#57534A]">MỤC TIÊU SỨC KHOẺ</span>
+              <select
+                value={goalPref}
+                onChange={(e) => setGoalPref(e.target.value)}
+                className="w-full px-3 py-2.5 bg-[#F8F6F1] border border-[#CFC8B9] rounded-md text-sm text-[#1B1A17]"
+              >
+                <option value="all">Tất cả mục tiêu</option>
+                <option value="huyet ap">Hỗ trợ huyết áp &amp; tim mạch</option>
+                <option value="duong huyet">Ổn định đường huyết</option>
+                <option value="mo mau">Hỗ trợ kiểm soát mỡ máu</option>
+                <option value="tieu hoa">Êm dịu tiêu hoá &amp; giấc ngủ</option>
+                <option value="ho hap">Nhuận phế, hô hấp &amp; đề kháng</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 block">
+              <span className="font-mono text-[#57534A]">LOẠI TRỪ NHÓM CẦN TRÁNH</span>
+              <select
+                value={avoidPref}
+                onChange={(e) => setAvoidPref(e.target.value)}
+                className="w-full px-3 py-2.5 bg-[#F8F6F1] border border-[#CFC8B9] rounded-md text-sm text-[#1B1A17]"
+              >
+                <option value="">Không loại trừ thêm</option>
+                <option value="than">Người bệnh thận mạn cần hạn chế kali / phốt pho</option>
+                <option value="da day">Người đang viêm loét dạ dày cấp / trào ngược</option>
+                <option value="duong huyet">Người cần kiểm soát chặt tinh bột / đường huyết</option>
+                <option value="gut">Người tăng acid uric / bệnh gút cấp</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2 border-t border-[#ECE8DF]">
+            <div className="lg:col-span-7 space-y-3">
+              <div className="text-xs font-mono text-[#57534A] tabular-nums">
+                CÔNG THỨC PHÙ HỢP ({matchedRecipes.length}/{allRecipes.length})
+              </div>
+              {matchedRecipes.length === 0 ? (
+                <p className="text-sm text-[#57534A] py-4">
+                  Chưa có công thức khớp đồng thời tất cả điều kiện. Hãy nới lỏng mục tiêu hoặc khẩu vị.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#ECE8DF]">
+                  {matchedRecipes.slice(0, 6).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onNavigate(`/cong-thuc/${r.slug}`)}
+                      className="w-full text-left py-3.5 hover:text-[#1B4D3E] cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-serif text-lg font-semibold text-[#1B1A17]">{r.name}</span>
+                        <span className="text-xs font-mono text-[#57534A] tabular-nums shrink-0">
+                          {r.prep_time_minutes} phút · Mùa {r.season}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#4A463E]">{r.health_goal}</div>
+                      <div className="text-xs text-[#7C4D1E]">Lưu ý tránh/thận trọng: {r.who_should_avoid}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 space-y-3">
+              <div className="text-xs font-mono text-[#57534A] tabular-nums">
+                THỰC PHẨM GỢI Ý PHỐI HỢP ({matchedFoods.length}/{allFoods.length})
+              </div>
+              {matchedFoods.length === 0 ? (
+                <p className="text-sm text-[#57534A] py-4">Không có nguyên liệu trùng khớp bộ lọc hiện tại.</p>
+              ) : (
+                <div className="divide-y divide-[#ECE8DF]">
+                  {matchedFoods.slice(0, 6).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => onNavigate(`/thuc-pham/${f.slug}`)}
+                      className="w-full text-left py-3 hover:text-[#1B4D3E] cursor-pointer"
+                    >
+                      <div className="font-medium text-sm text-[#1B1A17]">{f.name}</div>
+                      <div className="text-xs text-[#57534A] mt-0.5">
+                        {f.category} · Tính {f.nature} · Hành {f.five_element} · {f.flavors}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

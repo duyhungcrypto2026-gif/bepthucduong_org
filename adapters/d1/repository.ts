@@ -6,6 +6,8 @@ import type {
   Article,
   ArticleStatus,
   AuditLog,
+  BackupExportPayload,
+  BackupSnapshotMeta,
   CacheStore,
   ClassicalMaster,
   Condition,
@@ -804,5 +806,65 @@ export class D1Repository implements Repository {
     const obj = await this.mediaBucket.get(asset.r2_key);
     if (!obj) return null;
     return { asset, bytes: new Uint8Array(await obj.arrayBuffer()) };
+  }
+
+  async exportBackupData(): Promise<BackupExportPayload> {
+    const [sources, knowledge_units, foods, herbs, recipes, conditions, articles, seo_metadata] = await Promise.all([
+      this.listSources(),
+      this.listKnowledgeUnits(),
+      this.listFoods(),
+      this.listHerbs(),
+      this.listRecipes(),
+      this.listConditions(),
+      this.listArticles({ includeUnpublished: true }),
+      this.listSeoMetadata(),
+    ]);
+    return {
+      exported_at: new Date().toISOString(),
+      schema_version: '0001_init',
+      sources,
+      knowledge_units,
+      foods,
+      herbs,
+      recipes,
+      conditions,
+      articles,
+      seo_metadata,
+    };
+  }
+
+  async createSnapshot(label: string): Promise<BackupSnapshotMeta> {
+    const payload = await this.exportBackupData();
+    const id = makeId('d1snap');
+    const created_at = payload.exported_at;
+    if (this.mediaBucket) {
+      await this.mediaBucket.put(`backups/${id}.json`, new TextEncoder().encode(JSON.stringify(payload)), {
+        httpMetadata: { contentType: 'application/json' },
+      });
+    }
+    return {
+      id,
+      label: label.trim() || 'Bản sao lưu D1',
+      created_at,
+      counts: {
+        sources: payload.sources.length,
+        knowledge_units: payload.knowledge_units.length,
+        foods: payload.foods.length,
+        herbs: payload.herbs.length,
+        recipes: payload.recipes.length,
+        conditions: payload.conditions.length,
+        articles: payload.articles.length,
+      },
+    };
+  }
+
+  async listSnapshots(): Promise<BackupSnapshotMeta[]> {
+    return [];
+  }
+
+  async restoreSnapshot(_id: string): Promise<{ restored: BackupSnapshotMeta; indexed: number }> {
+    throw new NotFoundError(
+      'Trên Cloudflare D1 production, hãy chạy scripts/d1-backup-rollback.sh hoặc wrangler d1 time-travel restore để khôi phục an toàn.'
+    );
   }
 }

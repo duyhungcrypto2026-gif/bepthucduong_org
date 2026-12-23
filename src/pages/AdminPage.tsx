@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, LogOut, RefreshCw, ShieldAlert, Upload } from 'lucide-react';
-import type { Article, LicenceStatus, YmylViolation } from '../../core/domain/types';
+import { Download, Lock, LogOut, RefreshCw, RotateCcw, ShieldAlert, Upload } from 'lucide-react';
+import type {
+  Article,
+  BackupSnapshotMeta,
+  FiveElement,
+  FoodNature,
+  LicenceStatus,
+  MonitoringSummary,
+  YmylViolation,
+} from '../../core/domain/types';
 import { ApiClientError, api, type AdminDashboardData } from '../lib/api';
 
 type AdminTab =
   | 'overview'
   | 'articles'
   | 'recipes'
-  | 'catalog'
+  | 'foods'
+  | 'herbs'
+  | 'conditions'
   | 'sources'
   | 'ai'
   | 'seo'
   | 'media'
-  | 'audit';
+  | 'audit'
+  | 'backup';
 
 export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   // Security rule: Admin token is stored strictly in React memory (never localStorage/sessionStorage).
@@ -70,6 +81,20 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [kuSourceId, setKuSourceId] = useState('src-who-diet');
   const [kuLocation, setKuLocation] = useState('');
 
+  // New Food form
+  const [foodName, setFoodName] = useState('');
+  const [foodSci, setFoodSci] = useState('');
+  const [foodCategory, setFoodCategory] = useState('Ngũ cốc');
+  const [foodYinYang, setFoodYinYang] = useState(0);
+  const [foodNature, setFoodNature] = useState<FoodNature>('bình');
+  const [foodElement, setFoodElement] = useState<FiveElement>('thổ');
+  const [foodFlavors, setFoodFlavors] = useState('Ngọt nhẹ');
+  const [foodOrgans, setFoodOrgans] = useState('Tỳ, Vị');
+  const [foodSeason, setFoodSeason] = useState('Quanh năm');
+  const [foodCautions, setFoodCautions] = useState('');
+  const [foodModern, setFoodModern] = useState('');
+  const [foodSourceId, setFoodSourceId] = useState('src-who-diet');
+
   // New Herb form
   const [herbName, setHerbName] = useState('');
   const [herbSci, setHerbSci] = useState('');
@@ -78,6 +103,16 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [herbDrug, setHerbDrug] = useState('');
   const [herbDose, setHerbDose] = useState('');
   const [herbSourceId, setHerbSourceId] = useState('src-namduoc');
+
+  // New Condition form
+  const [condName, setCondName] = useState('');
+  const [condSummary, setCondSummary] = useState('');
+  const [condClassic, setCondClassic] = useState('');
+  const [condPractice, setCondPractice] = useState('');
+  const [condEvidence, setCondEvidence] = useState('');
+  const [condDiet, setCondDiet] = useState('');
+  const [condRedFlags, setCondRedFlags] = useState('');
+  const [condSourceId, setCondSourceId] = useState('src-who-diet');
 
   // AI Draft form
   const [aiTopic, setAiTopic] = useState('');
@@ -94,6 +129,12 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaAlt, setMediaAlt] = useState('');
 
+  // Monitoring & Backups
+  const [monitoring, setMonitoring] = useState<MonitoringSummary | null>(null);
+  const [backups, setBackups] = useState<BackupSnapshotMeta[]>([]);
+  const [backupLabel, setBackupLabel] = useState('');
+  const [confirmRollbackId, setConfirmRollbackId] = useState<string | null>(null);
+
   useEffect(() => {
     api
       .getAdminAuthStatus()
@@ -104,8 +145,14 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const loadDashboard = useCallback(async (activeToken: string) => {
     setBusy(true);
     try {
-      const data = await api.getAdminDashboard(activeToken);
+      const [data, mon, bk] = await Promise.all([
+        api.getAdminDashboard(activeToken),
+        api.getAdminMonitoring(activeToken),
+        api.listBackups(activeToken),
+      ]);
       setDash(data);
+      setMonitoring(mon);
+      setBackups(bk.items);
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         setToken(null);
@@ -280,6 +327,41 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
     }
   };
 
+  const handleCreateFood = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setBusy(true);
+    try {
+      const res = await api.createFood(token, {
+        name: foodName,
+        scientific_name: foodSci,
+        category: foodCategory,
+        yin_yang_score: foodYinYang,
+        nature: foodNature,
+        flavors: foodFlavors,
+        five_element: foodElement,
+        organs: foodOrgans,
+        season: foodSeason,
+        nutrition: { key_nutrients: ['Chất xơ', 'Khoáng chất tự nhiên'] },
+        cautions: foodCautions,
+        modern_evidence_note: foodModern,
+        source_id: foodSourceId,
+        reviewed_by: 'Ban Biên Tập',
+        reviewed_at: new Date().toISOString().slice(0, 10),
+      });
+      notify('ok', `Đã thêm thực phẩm "${res.item.name}" vào thư viện và chỉ mục tìm kiếm.`);
+      setFoodName('');
+      setFoodSci('');
+      setFoodCautions('');
+      setFoodModern('');
+      await loadDashboard(token);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Không thể thêm thực phẩm.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateHerb = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -315,6 +397,96 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
       await loadDashboard(token);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Không thể thêm dược thảo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateCondition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setBusy(true);
+    try {
+      const res = await api.createCondition(token, {
+        name: condName,
+        summary: condSummary,
+        classic_view: condClassic,
+        practice_view: condPractice,
+        evidence_summary: condEvidence,
+        diet_principles: condDiet,
+        red_flags: condRedFlags,
+        source_id: condSourceId,
+        reviewed_by: 'Ban Biên Tập',
+        reviewed_at: new Date().toISOString().slice(0, 10),
+      });
+      notify('ok', `Đã thêm chuyên đề bệnh lý "${res.item.name}" (kèm dấu hiệu cần khám ngay).`);
+      setCondName('');
+      setCondSummary('');
+      setCondClassic('');
+      setCondPractice('');
+      setCondEvidence('');
+      setCondDiet('');
+      setCondRedFlags('');
+      await loadDashboard(token);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Không thể thêm chủ đề bệnh lý.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setBusy(true);
+    try {
+      const res = await api.createBackup(token, backupLabel || 'Sao lưu thủ công từ CMS');
+      notify('ok', `Đã tạo mốc sao lưu "${res.item.label}" (${res.item.id}).`);
+      setBackupLabel('');
+      await loadDashboard(token);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Không tạo được bản sao lưu.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (id: string) => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      const res = await api.restoreBackup(token, id);
+      setConfirmRollbackId(null);
+      notify(
+        'ok',
+        `Đã khôi phục (Rollback) về mốc "${res.restored.label}" và dựng lại ${res.indexed} mục chỉ mục FTS5.`
+      );
+      await loadDashboard(token);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Khôi phục thất bại.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportBackupJson = async () => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      const payload = await api.exportBackup(token);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bepthucduong-backup-${payload.exported_at.slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('ok', 'Đã xuất và tải xuống tệp sao lưu JSON toàn bộ dữ liệu.');
+      await loadDashboard(token);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Không xuất được tệp sao lưu.');
     } finally {
       setBusy(false);
     }
@@ -507,12 +679,15 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
     { id: 'overview', label: 'Tổng quan' },
     { id: 'articles', label: 'Bài viết' },
     { id: 'recipes', label: 'Công thức' },
-    { id: 'catalog', label: 'Dược thảo' },
+    { id: 'foods', label: 'Thực phẩm' },
+    { id: 'herbs', label: 'Dược thảo' },
+    { id: 'conditions', label: 'Bệnh lý' },
     { id: 'sources', label: 'Nguồn & Tri thức' },
     { id: 'ai', label: 'Trợ lý AI' },
     { id: 'seo', label: 'SEO / GEO' },
     { id: 'media', label: 'Ảnh' },
     { id: 'audit', label: 'Nhật ký' },
+    { id: 'backup', label: 'Giám sát & Sao lưu' },
   ];
 
   return (
@@ -968,8 +1143,144 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
             </div>
           )}
 
-          {/* TAB: HERBS / CATALOG */}
-          {tab === 'catalog' && (
+          {/* TAB: FOODS */}
+          {tab === 'foods' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              <div className="lg:col-span-7 space-y-3">
+                <h2 className="font-serif text-2xl font-semibold">Thư viện thực phẩm ({dash.foods.length})</h2>
+                <div className="divide-y divide-[#DDD7CA] bg-white border border-[#DDD7CA] rounded-md max-h-[640px] overflow-y-auto">
+                  {dash.foods.map((f) => (
+                    <div key={f.id} className="p-4 text-xs space-y-1">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <strong className="font-serif text-base text-[#1B1A17]">{f.name}</strong>
+                        <span className="font-mono text-[#57534A] tabular-nums">
+                          {f.category} · Hành {f.five_element} · Tính {f.nature} ({f.yin_yang_score > 0 ? `+${f.yin_yang_score}` : f.yin_yang_score})
+                        </span>
+                      </div>
+                      <div className="text-[#57534A]">{f.modern_evidence_note}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 bg-white border border-[#DDD7CA] rounded-md p-6 space-y-4 self-start">
+                <h2 className="font-serif text-xl font-semibold">Thêm thực phẩm mới</h2>
+                <form onSubmit={handleCreateFood} className="space-y-3 text-xs">
+                  <input
+                    required
+                    value={foodName}
+                    onChange={(e) => setFoodName(e.target.value)}
+                    placeholder="Tên thực phẩm *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={foodSci}
+                      onChange={(e) => setFoodSci(e.target.value)}
+                      placeholder="Tên khoa học"
+                      className="px-3 py-2 border border-[#CFC8B9] rounded"
+                    />
+                    <input
+                      value={foodCategory}
+                      onChange={(e) => setFoodCategory(e.target.value)}
+                      placeholder="Nhóm (Ngũ cốc, Đậu hạt, Rau củ…)"
+                      className="px-3 py-2 border border-[#CFC8B9] rounded"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={foodNature}
+                      onChange={(e) => setFoodNature(e.target.value as FoodNature)}
+                      className="px-2 py-2 border border-[#CFC8B9] rounded bg-white"
+                    >
+                      <option value="hàn">Tính: Hàn</option>
+                      <option value="lương">Tính: Lương</option>
+                      <option value="bình">Tính: Bình</option>
+                      <option value="ôn">Tính: Ôn</option>
+                      <option value="nhiệt">Tính: Nhiệt</option>
+                    </select>
+                    <select
+                      value={foodElement}
+                      onChange={(e) => setFoodElement(e.target.value as FiveElement)}
+                      className="px-2 py-2 border border-[#CFC8B9] rounded bg-white"
+                    >
+                      <option value="mộc">Hành: Mộc</option>
+                      <option value="hỏa">Hành: Hỏa</option>
+                      <option value="thổ">Hành: Thổ</option>
+                      <option value="kim">Hành: Kim</option>
+                      <option value="thủy">Hành: Thủy</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={-5}
+                      max={5}
+                      value={foodYinYang}
+                      onChange={(e) => setFoodYinYang(Number(e.target.value))}
+                      placeholder="Điểm Âm Dương (-5..+5)"
+                      className="px-2 py-2 border border-[#CFC8B9] rounded"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      value={foodFlavors}
+                      onChange={(e) => setFoodFlavors(e.target.value)}
+                      placeholder="Vị (Ngọt/Đắng…)"
+                      className="px-2.5 py-2 border border-[#CFC8B9] rounded"
+                    />
+                    <input
+                      value={foodOrgans}
+                      onChange={(e) => setFoodOrgans(e.target.value)}
+                      placeholder="Quy kinh"
+                      className="px-2.5 py-2 border border-[#CFC8B9] rounded"
+                    />
+                    <input
+                      value={foodSeason}
+                      onChange={(e) => setFoodSeason(e.target.value)}
+                      placeholder="Mùa"
+                      className="px-2.5 py-2 border border-[#CFC8B9] rounded"
+                    />
+                  </div>
+                  <textarea
+                    required
+                    rows={2}
+                    value={foodModern}
+                    onChange={(e) => setFoodModern(e.target.value)}
+                    placeholder="Đối chiếu dinh dưỡng hiện đại *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={foodCautions}
+                    onChange={(e) => setFoodCautions(e.target.value)}
+                    placeholder="Lưu ý an toàn / đối tượng cần thận trọng *"
+                    className="w-full px-3 py-2 border border-[#DFC48C] bg-[#FDF7EC] rounded"
+                  />
+                  <select
+                    value={foodSourceId}
+                    onChange={(e) => setFoodSourceId(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-[#CFC8B9] rounded bg-white"
+                  >
+                    {dash.sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        Nguồn: {s.title}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-5 py-2 bg-[#1B4D3E] text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                  >
+                    Lưu thực phẩm
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: HERBS */}
+          {tab === 'herbs' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-6 space-y-3">
                 <h2 className="font-serif text-2xl font-semibold">Danh mục dược thảo ({dash.herbs.length})</h2>
@@ -986,7 +1297,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
                 </div>
               </div>
 
-              <div className="lg:col-span-6 bg-white border border-[#DDD7CA] rounded-md p-6 space-y-4">
+              <div className="lg:col-span-6 bg-white border border-[#DDD7CA] rounded-md p-6 space-y-4 self-start">
                 <h2 className="font-serif text-xl font-semibold">Thêm dược thảo (bắt buộc risk_level &amp; chống chỉ định)</h2>
                 <form onSubmit={handleCreateHerb} className="space-y-3 text-xs">
                   <input
@@ -1051,6 +1362,103 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
                     className="px-5 py-2 bg-[#1B4D3E] text-white rounded font-medium cursor-pointer"
                   >
                     Lưu dược thảo
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: CONDITIONS */}
+          {tab === 'conditions' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              <div className="lg:col-span-6 space-y-3">
+                <h2 className="font-serif text-2xl font-semibold">Chuyên đề phòng bệnh mạn tính ({dash.conditions.length})</h2>
+                <div className="divide-y divide-[#DDD7CA] bg-white border border-[#DDD7CA] rounded-md">
+                  {dash.conditions.map((c) => (
+                    <div key={c.id} className="p-4 text-xs space-y-1.5">
+                      <div className="font-serif text-lg font-semibold text-[#1B1A17]">{c.name}</div>
+                      <p className="text-[#4A463E]">{c.summary}</p>
+                      <div className="text-[#8C2D19]">Dấu hiệu đi khám ngay: {c.red_flags}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 bg-white border border-[#DDD7CA] rounded-md p-6 space-y-4 self-start">
+                <h2 className="font-serif text-xl font-semibold">Thêm chủ đề phòng bệnh (bắt buộc 3 lớp &amp; red flags)</h2>
+                <form onSubmit={handleCreateCondition} className="space-y-3 text-xs">
+                  <input
+                    required
+                    value={condName}
+                    onChange={(e) => setCondName(e.target.value)}
+                    placeholder="Tên chuyên đề bệnh lý *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condSummary}
+                    onChange={(e) => setCondSummary(e.target.value)}
+                    placeholder="Tóm tắt phạm vi phòng bệnh *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condClassic}
+                    onChange={(e) => setCondClassic(e.target.value)}
+                    placeholder="Lớp 1: Theo y văn cổ *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condPractice}
+                    onChange={(e) => setCondPractice(e.target.value)}
+                    placeholder="Lớp 2: Theo thực hành thực dưỡng *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condEvidence}
+                    onChange={(e) => setCondEvidence(e.target.value)}
+                    placeholder="Lớp 3: Bằng chứng y học hiện đại *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condDiet}
+                    onChange={(e) => setCondDiet(e.target.value)}
+                    placeholder="Nguyên tắc ăn uống thực hành *"
+                    className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                  />
+                  <textarea
+                    required
+                    rows={2}
+                    value={condRedFlags}
+                    onChange={(e) => setCondRedFlags(e.target.value)}
+                    placeholder="BẮT BUỘC: Dấu hiệu cần đi khám bác sĩ ngay (red_flags) *"
+                    className="w-full px-3 py-2 border border-[#E6B8AF] bg-[#FDF2F0] rounded"
+                  />
+                  <select
+                    value={condSourceId}
+                    onChange={(e) => setCondSourceId(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-[#CFC8B9] rounded bg-white"
+                  >
+                    {dash.sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        Nguồn: {s.title}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-5 py-2 bg-[#1B4D3E] text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                  >
+                    Lưu chuyên đề bệnh lý
                   </button>
                 </form>
               </div>
@@ -1429,6 +1837,144 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {/* TAB: MONITORING & BACKUP / ROLLBACK */}
+          {tab === 'backup' && (
+            <div className="space-y-8">
+              {monitoring && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="bg-white border border-[#DDD7CA] rounded-md p-4">
+                    <div className="text-xs text-[#57534A]">Trạng thái dịch vụ</div>
+                    <div className="font-mono text-lg font-semibold text-[#1B4D3E] mt-1">
+                      Ổn định ({monitoring.uptime_seconds}s)
+                    </div>
+                  </div>
+                  <div className="bg-white border border-[#DDD7CA] rounded-md p-4">
+                    <div className="text-xs text-[#57534A]">Bài xuất bản / Chờ duyệt</div>
+                    <div className="font-mono text-lg font-semibold text-[#1B1A17] tabular-nums mt-1">
+                      {monitoring.counts.articles_published} / {monitoring.counts.articles_pending}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-[#DDD7CA] rounded-md p-4">
+                    <div className="text-xs text-[#57534A]">Hạn mức AI hôm nay</div>
+                    <div className="font-mono text-lg font-semibold text-[#1B1A17] tabular-nums mt-1">
+                      {monitoring.ai.used_today}/{monitoring.ai.daily_limit}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-[#DDD7CA] rounded-md p-4">
+                    <div className="text-xs text-[#57534A]">Mốc sao lưu hiện có</div>
+                    <div className="font-mono text-lg font-semibold text-[#1B1A17] tabular-nums mt-1">
+                      {monitoring.backups.snapshot_count}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div className="lg:col-span-5 bg-white border border-[#DDD7CA] rounded-md p-6 space-y-4 self-start">
+                  <h2 className="font-serif text-xl font-semibold">Tạo mốc sao lưu &amp; Xuất dữ liệu</h2>
+                  <p className="text-xs text-[#4A463E] leading-relaxed">
+                    Tạo điểm sao lưu (snapshot) trước mỗi đợt nhập liệu lớn để có thể khôi phục (rollback) ngay lập tức
+                    nếu có sai sót, đồng thời xuất bản sao lưu JSON lưu ngoại tuyến.
+                  </p>
+                  <form onSubmit={handleCreateBackup} className="space-y-3 text-xs">
+                    <input
+                      value={backupLabel}
+                      onChange={(e) => setBackupLabel(e.target.value)}
+                      placeholder="Nhãn mốc sao lưu (VD: Trước đợt nhập Wave 2)"
+                      className="w-full px-3 py-2 border border-[#CFC8B9] rounded"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-2 bg-[#1B4D3E] text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        Tạo mốc sao lưu ngay
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleExportBackupJson}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-[#CFC8B9] hover:border-[#1B4D3E] text-[#1B1A17] rounded font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Tải tệp JSON</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="pt-4 border-t border-[#ECE8DF] space-y-1.5 text-xs text-[#57534A]">
+                    <div className="font-mono text-[#1B1A17]">CLOUDFLARE D1 PRODUCTION ROLLBACK</div>
+                    <p>
+                      Trên môi trường Cloudflare D1 thật, sử dụng kịch bản{' '}
+                      <code className="font-mono text-[#1B1A17]">scripts/d1-backup-rollback.sh</code> (gọi{' '}
+                      <code className="font-mono text-[#1B1A17]">wrangler d1 export</code> và{' '}
+                      <code className="font-mono text-[#1B1A17]">wrangler d1 time-travel restore</code>).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 space-y-3">
+                  <h2 className="font-serif text-xl font-semibold">Danh sách mốc sao lưu &amp; Khôi phục (Rollback)</h2>
+                  {backups.length === 0 ? (
+                    <div className="bg-white border border-[#DDD7CA] rounded-md p-6 text-xs text-[#57534A]">
+                      Chưa có mốc sao lưu trong phiên này.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#DDD7CA] bg-white border border-[#DDD7CA] rounded-md">
+                      {backups.map((snap) => (
+                        <div key={snap.id} className="p-4 text-xs space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <strong className="text-sm text-[#1B1A17]">{snap.label}</strong>
+                            <span className="font-mono text-[#57534A] tabular-nums">
+                              {snap.created_at.replace('T', ' ').slice(0, 19)}
+                            </span>
+                          </div>
+                          <div className="text-[#57534A] font-mono tabular-nums">
+                            {snap.counts.foods} thực phẩm · {snap.counts.herbs} dược thảo · {snap.counts.recipes} công
+                            thức · {snap.counts.conditions} bệnh lý · {snap.counts.articles} bài viết
+                          </div>
+                          <div className="pt-1">
+                            {confirmRollbackId === snap.id ? (
+                              <div className="flex flex-wrap items-center gap-2 p-2.5 bg-[#FDF7EC] border border-[#DFC48C] rounded">
+                                <span className="text-[#6B3F0E]">
+                                  Xác nhận đưa dữ liệu về mốc này và dựng lại chỉ mục?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRestoreBackup(snap.id)}
+                                  className="px-3 py-1 bg-[#8C2D19] text-white rounded font-medium cursor-pointer"
+                                >
+                                  Khôi phục ngay
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRollbackId(null)}
+                                  className="px-3 py-1 border border-[#CFC8B9] bg-white rounded cursor-pointer"
+                                >
+                                  Huỷ
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRollbackId(snap.id)}
+                                className="inline-flex items-center gap-1.5 text-[#7C4D1E] hover:text-[#1B1A17] font-medium cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Khôi phục (Rollback) về mốc này</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
         </>

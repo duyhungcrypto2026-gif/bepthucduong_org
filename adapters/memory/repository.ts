@@ -17,6 +17,8 @@ import type {
   Article,
   ArticleStatus,
   AuditLog,
+  BackupExportPayload,
+  BackupSnapshotMeta,
   CacheStore,
   ClassicalMaster,
   Condition,
@@ -105,9 +107,24 @@ export class MemoryRepository implements Repository {
   private mediaAssets: MediaAsset[] = [];
   private mediaBytes = new Map<string, Uint8Array>();
   private searchIndex = new Map<string, IndexedDocument>();
+  private snapshots: Array<{
+    meta: BackupSnapshotMeta;
+    data: {
+      sources: Source[];
+      knowledgeUnits: KnowledgeUnit[];
+      foods: Food[];
+      herbs: Herb[];
+      recipes: Recipe[];
+      conditions: Condition[];
+      articles: Article[];
+      seoMeta: Array<[string, SeoMetadata]>;
+    };
+  }> = [];
 
   constructor() {
     this.rebuildSearchIndexSync();
+    // Create initial baseline snapshot so rollback is immediately demonstrable
+    void this.createSnapshot('Mốc khởi tạo Wave 1 (30 thực phẩm · 15 công thức · 5 bài viết)');
   }
 
   private indexKey(type: SearchResult['entity_type'], id: string): string {
@@ -598,5 +615,75 @@ export class MemoryRepository implements Repository {
     const bytes = this.mediaBytes.get(id);
     if (!asset || !bytes) return null;
     return { asset, bytes };
+  }
+
+  async createSnapshot(label: string): Promise<BackupSnapshotMeta> {
+    const meta: BackupSnapshotMeta = {
+      id: makeId('snap'),
+      label: label.trim() || 'Bản sao lưu thủ công',
+      created_at: new Date().toISOString(),
+      counts: {
+        sources: this.sources.length,
+        knowledge_units: this.knowledgeUnits.length,
+        foods: this.foods.length,
+        herbs: this.herbs.length,
+        recipes: this.recipes.length,
+        conditions: this.conditions.length,
+        articles: this.articles.length,
+      },
+    };
+    this.snapshots.unshift({
+      meta,
+      data: {
+        sources: structuredClone(this.sources),
+        knowledgeUnits: structuredClone(this.knowledgeUnits),
+        foods: structuredClone(this.foods),
+        herbs: structuredClone(this.herbs),
+        recipes: structuredClone(this.recipes),
+        conditions: structuredClone(this.conditions),
+        articles: structuredClone(this.articles),
+        seoMeta: structuredClone(Array.from(this.seoMeta.entries())),
+      },
+    });
+    if (this.snapshots.length > 15) {
+      this.snapshots = this.snapshots.slice(0, 15);
+    }
+    return meta;
+  }
+
+  async listSnapshots(): Promise<BackupSnapshotMeta[]> {
+    return this.snapshots.map((s) => s.meta);
+  }
+
+  async restoreSnapshot(id: string): Promise<{ restored: BackupSnapshotMeta; indexed: number }> {
+    const found = this.snapshots.find((s) => s.meta.id === id);
+    if (!found) {
+      throw new NotFoundError('Không tìm thấy bản sao lưu yêu cầu để khôi phục.');
+    }
+    this.sources = structuredClone(found.data.sources);
+    this.knowledgeUnits = structuredClone(found.data.knowledgeUnits);
+    this.foods = structuredClone(found.data.foods);
+    this.herbs = structuredClone(found.data.herbs);
+    this.recipes = structuredClone(found.data.recipes);
+    this.conditions = structuredClone(found.data.conditions);
+    this.articles = structuredClone(found.data.articles);
+    this.seoMeta = new Map(structuredClone(found.data.seoMeta));
+    const indexed = this.rebuildSearchIndexSync();
+    return { restored: found.meta, indexed };
+  }
+
+  async exportBackupData(): Promise<BackupExportPayload> {
+    return {
+      exported_at: new Date().toISOString(),
+      schema_version: '0001_init',
+      sources: structuredClone(this.sources),
+      knowledge_units: structuredClone(this.knowledgeUnits),
+      foods: structuredClone(this.foods),
+      herbs: structuredClone(this.herbs),
+      recipes: structuredClone(this.recipes),
+      conditions: structuredClone(this.conditions),
+      articles: structuredClone(this.articles),
+      seo_metadata: Array.from(this.seoMeta.values()).map((m) => structuredClone(m)),
+    };
   }
 }

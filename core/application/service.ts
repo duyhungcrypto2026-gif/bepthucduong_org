@@ -9,6 +9,8 @@ import type {
   Article,
   ArticleStatus,
   AuditLog,
+  BackupExportPayload,
+  BackupSnapshotMeta,
   CacheStore,
   ClassicalMaster,
   Condition,
@@ -17,6 +19,7 @@ import type {
   KnowledgeLayer,
   KnowledgeUnit,
   MediaAsset,
+  MonitoringSummary,
   QuizQuestion,
   QuizResultRecord,
   Recipe,
@@ -44,6 +47,8 @@ export type AiDrafterFn = (input: {
 }) => Promise<AiEditorialDraft>;
 
 export class BepThucDuongService {
+  private readonly startedAtMs = Date.now();
+
   constructor(
     private readonly repo: Repository,
     private readonly cache: CacheStore,
@@ -377,6 +382,51 @@ export class BepThucDuongService {
       entity_type: 'recipe',
       entity_id: created.id,
       detail: { name: created.name, source_id: created.source_id },
+    });
+    return created;
+  }
+
+  async createCondition(
+    input: Omit<Condition, 'id' | 'created_at' | 'updated_at'>,
+    actor = 'admin'
+  ): Promise<Condition> {
+    if (!input.name?.trim() || !input.summary?.trim() || !input.source_id?.trim()) {
+      throw new ValidationError('Bệnh lý bắt buộc có tên, tóm tắt và nguồn tham chiếu.');
+    }
+    if (!input.red_flags?.trim()) {
+      throw new ValidationError('Bệnh lý bắt buộc có mục dấu hiệu cần khám bác sĩ ngay (red_flags).');
+    }
+    const source = await this.repo.getSourceById(input.source_id);
+    if (!source) throw new ValidationError('Nguồn tham chiếu không tồn tại.');
+
+    const ymyl = checkYmylSafety({
+      name: input.name,
+      summary: input.summary,
+      evidence_summary: input.evidence_summary,
+      diet_principles: input.diet_principles,
+      classic_view: input.classic_view,
+      practice_view: input.practice_view,
+    });
+    if (!ymyl.passed) {
+      throw new YmylConflictError('Nội dung chủ đề bệnh lý vi phạm bộ lọc an toàn YMYL.', ymyl.violations);
+    }
+
+    const slug = input.slug?.trim() || slugifyVietnamese(input.name);
+    const created = await this.repo.createCondition({
+      ...input,
+      slug,
+      name: input.name.trim(),
+      summary: input.summary.trim(),
+      red_flags: input.red_flags.trim(),
+      reviewed_at: input.reviewed_at?.trim() || new Date().toISOString().slice(0, 10),
+    });
+    await this.cache.invalidatePrefix('pub:');
+    await this.repo.addAuditLog({
+      actor,
+      action: 'CREATE_CONDITION',
+      entity_type: 'condition',
+      entity_id: created.id,
+      detail: { name: created.name, slug: created.slug },
     });
     return created;
   }
@@ -752,5 +802,106 @@ export class BepThucDuongService {
 
   async getMediaAssetBytes(id: string): Promise<{ asset: MediaAsset; bytes: Uint8Array } | null> {
     return this.repo.getMediaAssetBytes(id);
+  }
+
+  async getMonitoringSummary(): Promise<MonitoringSummary> {
+    const staleFailed = await this.repo.failStaleAiJobs(10);
+    const [
+      foods,
+      herbs,
+      recipes,
+      conditions,
+      allArticles,
+      sources,
+      knowledgeUnits,
+      media,
+      auditLogs,
+      usedToday,
+      snapshots,
+    ] = await Promise.all([
+      this.repo.listFoods(),
+      this.repo.listHerbs(),
+      this.repo.listRecipes(),
+      this.repo.listConditions(),
+      this.repo.listArticles({ includeUnpublished: true }),
+      this.repo.listSources(),
+      this.repo.listKnowledgeUnits(),
+      this.repo.listMediaAssets(),
+      this.repo.listAuditLogs(200),
+      this.repo.countTodayAiJobs(),
+      this.repo.listSnapshots(),
+    ]);
+
+    return {
+      status: 'healthy',
+      checked_at: new Date().toISOString(),
+      uptime_seconds: Math.max(1, Math.floor((Date.now() - this.startedAtMs) / 1000)),
+      counts: {
+        foods: foods.length,
+        herbs: herbs.length,
+        recipes: recipes.length,
+        conditions: conditions.length,
+        articles_published: allArticles.filter((a) => a.status === 'published').length,
+        articles_pending: allArticles.filter((a) => a.status !== 'published').length,
+        sources: sources.length,
+        knowledge_units: knowledgeUnits.length,
+        media_assets: media.length,
+        audit_logs: auditLogs.length,
+      },
+      ai: {
+        used_today: usedToday,
+        daily_limit: this.aiDailyLimit,
+        stale_jobs_failed: staleFailed,
+      },
+      backups: {
+        snapshot_count: snapshots.length,
+        latest_snapshot_at: snapshots[0]?.created_at ?? null,
+      },
+    };
+  }
+
+  async listBackups(): Promise<BackupSnapshotMeta[]> {
+    return this.repo.listSnapshots();
+  }
+
+  async createBackup(label: string, actor = 'admin'): Promise<BackupSnapshotMeta> {
+    const snap = await this.repo.createSnapshot(label);
+    await this.repo.addAuditLog({
+      actor,
+      action: 'CREATE_BACKUP',
+      entity_type: 'backup',
+      entity_id: snap.id,
+      detail: { label: snap.label, counts: snap.counts },
+    });
+    return snap;
+  }
+
+  async restoreBackup(id: string, actor = 'admin'): Promise<{ restored: BackupSnapshotMeta; indexed: number }> {
+    const result = await this.repo.restoreSnapshot(id);
+    await this.cache.invalidatePrefix('pub:');
+    await this.repo.addAuditLog({
+      actor,
+      action: 'ROLLBACK_SNAPSHOT',
+      entity_type: 'backup',
+      entity_id: id,
+      detail: { label: result.restored.label, indexed: result.indexed },
+    });
+    return result;
+  }
+
+  async exportBackup(actor = 'admin'): Promise<BackupExportPayload> {
+    const payload = await this.repo.exportBackupData();
+    await this.repo.addAuditLog({
+      actor,
+      action: 'EXPORT_BACKUP',
+      entity_type: 'backup',
+      entity_id: payload.exported_at,
+      detail: {
+        foods: payload.foods.length,
+        recipes: payload.recipes.length,
+        articles: payload.articles.length,
+      },
+    });
+    return payload;
   }
 }

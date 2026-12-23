@@ -200,3 +200,92 @@ test('Recipe requires who_should_avoid and source_id; media upload verifies magi
   });
   assert.equal(goodUpload.status, 201);
 });
+
+test('Wave 1 completeness: 30 foods, 15 recipes, 5 articles, 5 conditions, 6 masters, 8 herbs', async () => {
+  const { app } = makeTestApp();
+  const res = await app.request('/api/overview');
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    counts: {
+      foods: number;
+      herbs: number;
+      recipes: number;
+      conditions: number;
+      articles: number;
+      masters: number;
+    };
+  };
+  assert.ok(body.counts.foods >= 30, `Expected >= 30 foods, got ${body.counts.foods}`);
+  assert.ok(body.counts.recipes >= 15, `Expected >= 15 recipes, got ${body.counts.recipes}`);
+  assert.ok(body.counts.articles >= 5, `Expected >= 5 articles, got ${body.counts.articles}`);
+  assert.ok(body.counts.conditions >= 5, `Expected >= 5 conditions, got ${body.counts.conditions}`);
+  assert.ok(body.counts.herbs >= 8, `Expected >= 8 herbs, got ${body.counts.herbs}`);
+  assert.ok(body.counts.masters >= 5, `Expected >= 5 masters, got ${body.counts.masters}`);
+});
+
+test('Admin condition creation, monitoring, and backup/rollback round-trip', async () => {
+  const token = 'backup-test-token-9999';
+  const { app } = makeTestApp(token);
+  const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+  // 1. Create checkpoint snapshot before mutation
+  const snapRes = await app.request('/api/admin/backups', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ label: 'Trước khi thêm bệnh lý thử nghiệm' }),
+  });
+  assert.equal(snapRes.status, 201);
+  const { item: snapshot } = (await snapRes.json()) as { item: { id: string; counts: { conditions: number } } };
+  const initialConditionCount = snapshot.counts.conditions;
+
+  // 2. Reject condition missing red_flags
+  const badCond = await app.request('/api/admin/conditions', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      name: 'Bệnh thử nghiệm thiếu cảnh báo',
+      summary: 'Tóm tắt an toàn',
+      red_flags: '',
+      source_id: 'src-who-diet',
+    }),
+  });
+  assert.equal(badCond.status, 400);
+
+  // 3. Create valid condition
+  const goodCond = await app.request('/api/admin/conditions', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      name: 'Hỗ trợ sức khoẻ xương khớp tuổi trung niên',
+      summary: 'Dinh dưỡng cân bằng giàu canxi thực vật và vận động hợp lý.',
+      classic_view: 'Y văn cổ xếp cốt tủy thuộc Thận.',
+      practice_view: 'Phối hợp mè đen, đậu phụ, rau xanh lá và phơi nắng nhẹ.',
+      evidence_summary: 'Đủ canxi, vitamin D và vận động kháng lực giúp giảm nguy cơ loãng xương.',
+      diet_principles: 'Ăn đa dạng nguồn đạm và khoáng chất, hạn chế muối cao làm tăng thải canxi.',
+      red_flags: 'Đau khớp sưng nóng đỏ, sốt hoặc gãy xương do chấn thương nhẹ cần đi khám ngay.',
+      source_id: 'src-who-diet',
+      reviewed_by: 'Ban Biên Tập',
+    }),
+  });
+  assert.equal(goodCond.status, 201);
+
+  const afterCreateMon = await app.request('/api/admin/monitoring', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(afterCreateMon.status, 200);
+  const monBody = (await afterCreateMon.json()) as { counts: { conditions: number } };
+  assert.equal(monBody.counts.conditions, initialConditionCount + 1);
+
+  // 4. Rollback to snapshot and confirm condition count returns to baseline
+  const rollbackRes = await app.request(`/api/admin/backups/${snapshot.id}/restore`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(rollbackRes.status, 200);
+
+  const afterRollbackMon = await app.request('/api/admin/monitoring', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const monAfter = (await afterRollbackMon.json()) as { counts: { conditions: number } };
+  assert.equal(monAfter.counts.conditions, initialConditionCount);
+});

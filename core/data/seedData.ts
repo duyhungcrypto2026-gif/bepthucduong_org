@@ -11,6 +11,16 @@ import type {
   Source,
 } from '../domain/types';
 
+import {
+  WAVE1_EXTRA_ARTICLES,
+  WAVE1_EXTRA_CONDITIONS,
+  WAVE1_EXTRA_FOODS,
+  WAVE1_EXTRA_HERBS,
+  WAVE1_EXTRA_KNOWLEDGE_UNITS,
+  WAVE1_EXTRA_RECIPES,
+  WAVE1_EXTRA_SOURCES,
+} from './wave1Expansion';
+
 const NOW = '2026-12-20T08:00:00.000Z';
 
 export const SEED_SOURCES: Source[] = [
@@ -1110,3 +1120,12 @@ export const SEED_QUIZ_QUESTIONS: QuizQuestion[] = [
     ],
   },
 ];
+
+// Merge Wave 1 verified content (30 foods, 8 herbs, 15 recipes, 5 conditions, 5 articles, 10 sources, 10 knowledge units)
+SEED_SOURCES.push(...WAVE1_EXTRA_SOURCES);
+SEED_KNOWLEDGE_UNITS.push(...WAVE1_EXTRA_KNOWLEDGE_UNITS);
+SEED_FOODS.push(...WAVE1_EXTRA_FOODS);
+SEED_HERBS.push(...WAVE1_EXTRA_HERBS);
+SEED_RECIPES.push(...WAVE1_EXTRA_RECIPES);
+SEED_CONDITIONS.push(...WAVE1_EXTRA_CONDITIONS);
+SEED_ARTICLES.push(...WAVE1_EXTRA_ARTICLES);
