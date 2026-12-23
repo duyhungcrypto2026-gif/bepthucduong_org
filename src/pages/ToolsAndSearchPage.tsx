@@ -501,10 +501,26 @@ export function SearchPage({ onNavigate }: { onNavigate: (path: string) => void 
       case 'article':
         return `/bai-viet/${r.slug}`;
       case 'condition':
-        return '/phong-benh';
+        return r.slug ? `/phong-benh#${r.slug}` : '/phong-benh';
       default:
         return r.slug ? `/danh-y/${r.slug}` : '/y-van-co';
     }
+  };
+
+  const formatEntityLabel = (r: SearchResult): string => {
+    const raw = (r.meta || '').trim();
+    const labelMap: Record<SearchResult['entity_type'], string> = {
+      food: 'Thực phẩm',
+      herb: 'Dược thảo',
+      recipe: 'Công thức món ăn',
+      condition: 'Phòng bệnh chủ động',
+      article: 'Bài viết chuyên đề',
+      knowledge: 'Tri thức y văn',
+    };
+    if (!raw || raw === r.entity_type) {
+      return labelMap[r.entity_type] ?? raw;
+    }
+    return raw;
   };
 
   return (
@@ -512,7 +528,7 @@ export function SearchPage({ onNavigate }: { onNavigate: (path: string) => void 
       <header className="space-y-2 border-b border-[#DDD7CA] pb-6">
         <div className="text-xs font-mono text-[#57534A]">TÌM KIẾM TOÀN VĂN FTS5 (HỖ TRỢ KHÔNG DẤU)</div>
         <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#1B1A17]">
-          Tra cứu thực phẩm, dược thảo, công thức &amp; y văn
+          Tra cứu thực phẩm, dược thảo, công thức, phòng bệnh &amp; y văn
         </h1>
       </header>
 
@@ -523,7 +539,7 @@ export function SearchPage({ onNavigate }: { onNavigate: (path: string) => void 
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ví dụ: gao lut, huyet ap, cam thao, cu sen, hai thuong..."
+            placeholder="Ví dụ: gao lut, huyet ap, roi loan chuyen hoa, cam thao, cu sen..."
             className="w-full pl-10 pr-4 py-3 bg-white border border-[#CFC8B9] focus:border-[#1B4D3E] focus:outline-none rounded-md text-sm"
           />
         </div>
@@ -537,7 +553,7 @@ export function SearchPage({ onNavigate }: { onNavigate: (path: string) => void 
 
       <div className="flex flex-wrap items-center gap-3 text-xs text-[#57534A]">
         <span>Gợi ý tra cứu không dấu:</span>
-        {['gao lut', 'huyet ap', 'cam thao', 'cu sen', 'mo mau'].map((sample) => (
+        {['gao lut', 'huyet ap', 'cam thao', 'cu sen', 'mo mau', 'gan nhiem mo'].map((sample) => (
           <button
             key={sample}
             type="button"
@@ -571,7 +587,7 @@ export function SearchPage({ onNavigate }: { onNavigate: (path: string) => void 
                   onClick={() => onNavigate(resolveRoute(r))}
                   className="py-4 space-y-1 hover:bg-[#F2EFE7]/60 px-3 -mx-3 transition-colors cursor-pointer"
                 >
-                  <div className="text-xs text-[#1B4D3E]">{r.meta}</div>
+                  <div className="text-xs text-[#1B4D3E] font-medium">{formatEntityLabel(r)}</div>
                   <h2 className="font-serif text-xl font-semibold text-[#1B1A17]">{r.title}</h2>
                   <p className="text-xs text-[#4A463E] leading-relaxed">{r.snippet}</p>
                 </article>

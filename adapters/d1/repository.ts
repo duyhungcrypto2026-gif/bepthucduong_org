@@ -40,6 +40,59 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
   }
 }
 
+function formatSearchEntityMeta(entityType: SearchResult['entity_type']): string {
+  switch (entityType) {
+    case 'food':
+      return 'Thực phẩm';
+    case 'herb':
+      return 'Dược thảo';
+    case 'recipe':
+      return 'Công thức món ăn';
+    case 'condition':
+      return 'Phòng bệnh chủ động';
+    case 'article':
+      return 'Bài viết chuyên đề';
+    case 'knowledge':
+      return 'Tri thức y văn';
+    default:
+      return String(entityType);
+  }
+}
+
+function normalizeNutrition(raw: unknown): Food['nutrition'] {
+  const parsed = safeJsonParse<Record<string, unknown>>(raw, {});
+  const keyNutrients = Array.isArray(parsed.key_nutrients)
+    ? parsed.key_nutrients.map((x) => String(x)).filter(Boolean)
+    : [
+        typeof parsed.note === 'string' ? parsed.note : '',
+        typeof parsed.energy_basis === 'string' ? `Cơ sở tính: ${parsed.energy_basis}` : '',
+      ].filter(Boolean);
+
+  return {
+    calories_kcal: typeof parsed.calories_kcal === 'number' ? parsed.calories_kcal : undefined,
+    fiber_g: typeof parsed.fiber_g === 'number' ? parsed.fiber_g : undefined,
+    protein_g: typeof parsed.protein_g === 'number' ? parsed.protein_g : undefined,
+    key_nutrients: keyNutrients,
+  };
+}
+
+function normalizeIngredients(raw: unknown): Recipe['ingredients'] {
+  const parsed = safeJsonParse<unknown[]>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.map((item) => {
+    if (typeof item === 'string') {
+      return { name: item, amount: '', role: '' };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    return {
+      food_slug: obj.food_slug ? String(obj.food_slug) : undefined,
+      name: String(obj.name ?? ''),
+      amount: String(obj.amount ?? ''),
+      role: String(obj.role ?? ''),
+    };
+  });
+}
+
 export class KvCacheStore implements CacheStore {
   constructor(private readonly kv: KVNamespace) {}
 
@@ -133,7 +186,7 @@ export class D1Repository implements Repository {
       five_element: row.five_element as Food['five_element'],
       organs: String(row.organs ?? ''),
       season: String(row.season ?? ''),
-      nutrition: safeJsonParse(row.nutrition_json, { key_nutrients: [] }),
+      nutrition: normalizeNutrition(row.nutrition_json),
       cautions: String(row.cautions ?? ''),
       modern_evidence_note: String(row.modern_evidence_note ?? ''),
       source_id: String(row.source_id ?? ''),
@@ -191,7 +244,7 @@ export class D1Repository implements Repository {
       name: String(row.name),
       servings: Number(row.servings ?? 2),
       prep_time_minutes: Number(row.prep_time_minutes ?? 30),
-      ingredients: safeJsonParse(row.ingredients_json, []),
+      ingredients: normalizeIngredients(row.ingredients_json),
       steps: safeJsonParse(row.steps_json, []),
       yin_yang_note: String(row.yin_yang_note ?? ''),
       five_element_balance: String(row.five_element_balance ?? ''),
@@ -324,7 +377,7 @@ export class D1Repository implements Repository {
 
     return res.results.map((r) => ({
       ...r,
-      meta: r.entity_type,
+      meta: formatSearchEntityMeta(r.entity_type),
     }));
   }
 
@@ -334,7 +387,7 @@ export class D1Repository implements Repository {
 
     const foods = await this.listFoods();
     for (const f of foods) {
-      await this.reindexEntity('food', f.id, f.slug, f.name, `${f.category} ${f.nature} ${f.five_element} ${f.modern_evidence_note}`);
+      await this.reindexEntity('food', f.id, f.slug, f.name, `${f.category} ${f.nature} ${f.five_element} ${f.organs} ${f.modern_evidence_note}`);
       indexed++;
     }
     const herbs = await this.listHerbs();
@@ -349,12 +402,20 @@ export class D1Repository implements Repository {
     }
     const conditions = await this.listConditions();
     for (const c of conditions) {
-      await this.reindexEntity('condition', c.id, c.slug, c.name, `${c.summary} ${c.evidence_summary}`);
+      const condBody = [c.summary, c.evidence_summary, c.diet_principles, c.classic_view, c.practice_view]
+        .filter(Boolean)
+        .join(' ');
+      await this.reindexEntity('condition', c.id, c.slug, c.name, condBody);
       indexed++;
     }
     const articles = await this.listArticles({ status: 'published' });
     for (const a of articles) {
       await this.reindexEntity('article', a.id, a.slug, a.title, `${a.excerpt} ${a.classic_section} ${a.practice_section} ${a.modern_section}`);
+      indexed++;
+    }
+    const units = await this.listKnowledgeUnits();
+    for (const ku of units) {
+      await this.reindexEntity('knowledge', ku.id, ku.master_slug || ku.id, ku.title, `${ku.summary} ${ku.location}`);
       indexed++;
     }
     return { indexed };
@@ -586,7 +647,10 @@ export class D1Repository implements Repository {
         now
       )
       .run();
-    await this.reindexEntity('condition', id, input.slug, input.name, `${input.summary} ${input.evidence_summary}`);
+    const condBody = [input.summary, input.evidence_summary, input.diet_principles, input.classic_view, input.practice_view]
+      .filter(Boolean)
+      .join(' ');
+    await this.reindexEntity('condition', id, input.slug, input.name, condBody);
     return { id, ...input, created_at: now, updated_at: now };
   }
 

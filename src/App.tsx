@@ -20,12 +20,28 @@ export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() => normalizePath(window.location.pathname));
 
   const navigate = useCallback((nextPath: string) => {
-    const clean = normalizePath(nextPath);
-    if (clean !== normalizePath(window.location.pathname)) {
-      window.history.pushState({}, '', clean);
+    const hashIdx = nextPath.indexOf('#');
+    const rawPath = hashIdx >= 0 ? nextPath.slice(0, hashIdx) : nextPath;
+    const hash = hashIdx >= 0 ? nextPath.slice(hashIdx) : '';
+    const cleanPath = normalizePath(rawPath);
+    const fullTarget = `${cleanPath}${hash}`;
+
+    if (fullTarget !== `${normalizePath(window.location.pathname)}${window.location.hash}`) {
+      window.history.pushState({}, '', fullTarget);
     }
-    setCurrentPath(clean);
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setCurrentPath(cleanPath);
+
+    if (hash) {
+      const targetId = decodeURIComponent(hash.slice(1));
+      window.setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
   }, []);
 
   useEffect(() => {

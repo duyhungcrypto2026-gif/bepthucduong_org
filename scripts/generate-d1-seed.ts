@@ -86,31 +86,40 @@ for (const q of SEED_QUIZ_QUESTIONS) {
 }
 lines.push('');
 
-// Populate FTS5 index cleanly for local D1 seed
-lines.push('DELETE FROM search_index_fts;');
+// Populate FTS5 index safely (per-entity delete + insert so remote D1 keeps any curated/admin entries intact)
+function pushFtsRow(entityType: string, entityId: string, slug: string, title: string, body: string): void {
+  const bodyAscii = toAsciiFold(`${title} ${body}`);
+  lines.push(
+    `DELETE FROM search_index_fts WHERE entity_type = ${sqlStr(entityType)} AND entity_id = ${sqlStr(entityId)};`
+  );
+  lines.push(
+    `INSERT INTO search_index_fts (entity_type, entity_id, slug, title, body, body_ascii) VALUES (${sqlStr(entityType)}, ${sqlStr(entityId)}, ${sqlStr(slug)}, ${sqlStr(title)}, ${sqlStr(body)}, ${sqlStr(bodyAscii)});`
+  );
+}
+
 for (const f of SEED_FOODS) {
   const body = `${f.category} ${f.nature} ${f.five_element} ${f.organs} ${f.modern_evidence_note}`;
-  lines.push(
-    `INSERT INTO search_index_fts (entity_type, entity_id, slug, title, body, body_ascii) VALUES ('food', ${sqlStr(f.id)}, ${sqlStr(f.slug)}, ${sqlStr(f.name)}, ${sqlStr(body)}, ${sqlStr(toAsciiFold(`${f.name} ${body}`))});`
-  );
+  pushFtsRow('food', f.id, f.slug, f.name, body);
 }
 for (const h of SEED_HERBS) {
   const body = `${h.contraindications} ${h.drug_interactions} ${h.modern_evidence_note}`;
-  lines.push(
-    `INSERT INTO search_index_fts (entity_type, entity_id, slug, title, body, body_ascii) VALUES ('herb', ${sqlStr(h.id)}, ${sqlStr(h.slug)}, ${sqlStr(h.name)}, ${sqlStr(body)}, ${sqlStr(toAsciiFold(`${h.name} ${body}`))});`
-  );
+  pushFtsRow('herb', h.id, h.slug, h.name, body);
 }
 for (const r of SEED_RECIPES) {
   const body = `${r.season} ${r.health_goal} ${r.yin_yang_note} ${r.modern_evidence_note}`;
-  lines.push(
-    `INSERT INTO search_index_fts (entity_type, entity_id, slug, title, body, body_ascii) VALUES ('recipe', ${sqlStr(r.id)}, ${sqlStr(r.slug)}, ${sqlStr(r.name)}, ${sqlStr(body)}, ${sqlStr(toAsciiFold(`${r.name} ${body}`))});`
-  );
+  pushFtsRow('recipe', r.id, r.slug, r.name, body);
 }
 for (const a of SEED_ARTICLES) {
+  if (a.status !== 'published') continue;
   const body = `${a.excerpt} ${a.classic_section} ${a.practice_section} ${a.modern_section}`;
-  lines.push(
-    `INSERT INTO search_index_fts (entity_type, entity_id, slug, title, body, body_ascii) VALUES ('article', ${sqlStr(a.id)}, ${sqlStr(a.slug)}, ${sqlStr(a.title)}, ${sqlStr(body)}, ${sqlStr(toAsciiFold(`${a.title} ${body}`))});`
-  );
+  pushFtsRow('article', a.id, a.slug, a.title, body);
+}
+for (const c of SEED_CONDITIONS) {
+  const title = c.name;
+  const body = [c.summary, c.evidence_summary, c.diet_principles, c.classic_view, c.practice_view]
+    .filter(Boolean)
+    .join(' ');
+  pushFtsRow('condition', c.id, c.slug, title, body);
 }
 
 const outPath = path.resolve(process.cwd(), 'seed/sample-content.sql');

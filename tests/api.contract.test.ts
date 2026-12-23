@@ -52,12 +52,20 @@ test('Public read contract: all core routes return 200 and expected data', async
   }
 });
 
-test('Accent-insensitive Vietnamese search works without diacritics', async () => {
+test('Accent-insensitive Vietnamese search works without diacritics and returns conditions', async () => {
   const { app } = makeTestApp();
   const res = await app.request('/api/search?q=gao+lut+huyet+ap');
   assert.equal(res.status, 200);
-  const body = (await res.json()) as { items: Array<{ title: string }> };
+  const body = (await res.json()) as { items: Array<{ entity_type: string; title: string; slug: string }> };
   assert.ok(body.items.length > 0, 'Expected search matches for accentless Vietnamese query');
+
+  const condRes = await app.request('/api/tim-kiem?q=tang+huyet+ap');
+  assert.equal(condRes.status, 200);
+  const condBody = (await condRes.json()) as { items: Array<{ entity_type: string; title: string; slug: string }> };
+  assert.ok(
+    condBody.items.some((item) => item.entity_type === 'condition' && item.slug === 'tang-huyet-ap'),
+    'Expected condition entity in /api/tim-kiem results'
+  );
 });
 
 test('SEO JSON-LD Recipe never fabricates Offer or InStock fields', async () => {

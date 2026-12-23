@@ -253,11 +253,14 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
     return c.json({ items });
   });
 
-  app.get('/api/search', async (c) => {
+  const handleSearch = async (c: import('hono').Context) => {
     const q = c.req.query('q') || '';
     const items = await service.search(q);
     return c.json({ query: q, items });
-  });
+  };
+
+  app.get('/api/search', handleSearch);
+  app.get('/api/tim-kiem', handleSearch);
 
   app.get('/api/quiz/questions', async (c) => {
     const items = await service.listQuizQuestions();
@@ -303,7 +306,7 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
           recipeYield: `${recipe.servings} khẩu phần`,
           totalTime: `PT${recipe.prep_time_minutes}M`,
           recipeCategory: recipe.health_goal,
-          recipeIngredient: recipe.ingredients.map((i) => `${i.name} (${i.amount})`),
+          recipeIngredient: recipe.ingredients.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)),
           recipeInstructions: recipe.steps.map((s) => ({ '@type': 'HowToStep', text: s })),
           description: recipe.yin_yang_note,
         });

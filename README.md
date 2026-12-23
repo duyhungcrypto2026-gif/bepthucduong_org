@@ -16,6 +16,24 @@ npm run build
 npm run dev
 ```
 
+## Nạp cơ sở dữ liệu Cloudflare D1 (`bepthucduong-db`)
+Các tệp SQL chuẩn schema `migrations/0001_init.sql` (dùng `INSERT OR IGNORE`, không ghi đè dữ liệu cũ):
+- `seed/bootstrap.sql`: Cấu hình hệ thống & thẻ SEO/GEO mặc định.
+- `seed/curated-books-seed.sql`: 4 nguồn sách bản quyền, 18 đơn vị tri thức lõi và 3 bài viết trụ cột (mặc định trạng thái `review` chờ duyệt trong `/admin`).
+- `seed/curated-foods-recipes-seed.sql`: 10 thực phẩm nền, 5 nhóm phòng bệnh chủ động và 15 công thức thực dưỡng nhiệt đới (chạy sau `curated-books-seed.sql`).
+- `seed/sample-content.sql`: Bộ dữ liệu Đợt 1 đầy đủ (kèm chỉ mục FTS5 không xoá dữ liệu cũ).
+
+```bash
+npm run d1:migrate:remote
+npm run d1:seed:bootstrap
+npm run d1:seed:books
+npm run d1:seed:foods-recipes
+# Tuỳ chọn nạp thêm dữ liệu Đợt 1:
+npm run d1:seed:wave1
+```
+
+Sau khi nạp dữ liệu vào D1, mở `/admin` và bấm **Dựng lại chỉ mục FTS5** để cập nhật tìm kiếm toàn văn không dấu.
+
 ## Biến môi trường & Secrets
 - `GEMINI_API_KEY`: Khoá API dùng phía máy chủ cho trợ lý biên tập AI.
 - `ADMIN_TOKEN`: Token quản trị (chỉ giữ trong bộ nhớ React, kiểm soát giới hạn thử sai theo IP).
