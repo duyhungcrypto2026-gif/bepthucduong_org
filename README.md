@@ -39,11 +39,6 @@ Sau khi nạp dữ liệu vào D1, mở `/admin` và bấm **Dựng lại chỉ 
 - `ADMIN_TOKEN`: Token quản trị (chỉ giữ trong bộ nhớ React, kiểm soát giới hạn thử sai theo IP).
 - `AI_DAILY_LIMIT`: Hạn mức gọi AI biên tập theo ngày (mặc định `20`).
 
-## Tự động deploy lên Cloudflare khi push GitHub
-Workflow `.github/workflows/deploy.yml` tự động chạy kiểm tra (`typecheck`, `test`, `build`) và deploy Worker `bepthucduong-org` mỗi khi push lên nhánh `main` (tự động chạy `d1 migrations apply` ngay khi `d1_databases` được bỏ comment trong `wrangler.jsonc`).
-
-Cài 2 Secrets trong GitHub Repo → **Settings → Secrets and variables → Actions**:
-- `CLOUDFLARE_API_TOKEN`: API Token có quyền *Edit Cloudflare Workers* và *D1:Edit*.
-- `CLOUDFLARE_ACCOUNT_ID`: Account ID trên Cloudflare Dashboard.
-
-Ngoài ra, bạn có thể chạy thủ công workflow từ tab **Actions → Run workflow** và tích chọn `run_curated_seeds` để nạp 3 tệp seed chuẩn lên D1 từ xa.
+## CI/CD từ GitHub sang Cloudflare
+- **Deploy tự động**: Cloudflare Workers Builds kết nối trực tiếp GitHub sẽ tự chạy `npm run build` và `npx wrangler deploy` mỗi khi push lên nhánh `main`.
+- **Kiểm định CI trên GitHub**: Workflow `.github/workflows/deploy.yml` chạy `typecheck`, `test` và `build` trên mỗi push/PR mà không deploy trùng. Khi cần chạy D1 migration hoặc nạp 3 bộ seed chuẩn từ xa, có thể kích hoạt thủ công ở tab **Actions → Run workflow**.

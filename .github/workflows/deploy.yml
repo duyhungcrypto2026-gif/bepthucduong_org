@@ -1,4 +1,4 @@
-name: Deploy bepthucduong.org to Cloudflare
+name: CI & Optional D1 Tools (bepthucduong.org)
 
 on:
   push:
@@ -9,23 +9,24 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      run_d1_migrations:
+        description: "Chạy D1 migrations (migrations/0001_init.sql) lên Cloudflare D1 remote"
+        required: false
+        default: false
+        type: boolean
       run_curated_seeds:
-        description: "Nạp thêm bộ seed chuẩn (bootstrap + books + foods-recipes, dùng INSERT OR IGNORE)"
+        description: "Nạp 3 bộ seed chuẩn (bootstrap + books + foods-recipes, dùng INSERT OR IGNORE)"
         required: false
         default: false
         type: boolean
 
 concurrency:
-  group: deploy-bepthucduong-cloudflare
-  cancel-in-progress: false
+  group: ci-bepthucduong-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  verify-and-deploy:
+  verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      deployments: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,46 +49,21 @@ jobs:
       - name: Build client assets
         run: npm run build
 
-      - name: Check Cloudflare deploy credentials
-        if: github.event_name != 'pull_request'
-        id: cf_check
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
-            echo "::warning::Thiếu GitHub Secrets CLOUDFLARE_API_TOKEN hoặc CLOUDFLARE_ACCOUNT_ID — bỏ qua bước deploy."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          if grep -Eq '^[[:space:]]*"d1_databases"[[:space:]]*:' wrangler.jsonc; then
-            echo "has_d1=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_d1=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Apply D1 migrations (when d1_databases is configured in wrangler.jsonc)
-        if: github.event_name != 'pull_request' && steps.cf_check.outputs.ready == 'true' && steps.cf_check.outputs.has_d1 == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 d1 migrations apply bepthucduong-db --remote
-
-      - name: Seed curated D1 data (manual workflow_dispatch only, idempotent INSERT OR IGNORE)
-        if: github.event_name == 'workflow_dispatch' && inputs.run_curated_seeds == true && steps.cf_check.outputs.ready == 'true' && steps.cf_check.outputs.has_d1 == 'true'
+      - name: Run optional D1 migrations / curated seeds (manual trigger only)
+        if: github.event_name == 'workflow_dispatch' && (inputs.run_d1_migrations == true || inputs.run_curated_seeds == true)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/bootstrap.sql
-          npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/curated-books-seed.sql
-          npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/curated-foods-recipes-seed.sql
-
-      - name: Deploy Cloudflare Worker (bepthucduong-org)
-        if: github.event_name != 'pull_request' && steps.cf_check.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Cần cấu hình GitHub Secrets CLOUDFLARE_API_TOKEN và CLOUDFLARE_ACCOUNT_ID để chạy lệnh D1 remote."
+            exit 1
+          fi
+          if [ "${{ inputs.run_d1_migrations }}" = "true" ]; then
+            npx --yes wrangler@4 d1 migrations apply bepthucduong-db --remote
+          fi
+          if [ "${{ inputs.run_curated_seeds }}" = "true" ]; then
+            npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/bootstrap.sql
+            npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/curated-books-seed.sql
+            npx --yes wrangler@4 d1 execute bepthucduong-db --remote --file=seed/curated-foods-recipes-seed.sql
+          fi
