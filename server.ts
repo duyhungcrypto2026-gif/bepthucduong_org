@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { Readable } from 'stream';
 import { createServer as createViteServer } from 'vite';
@@ -17,6 +18,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  const httpServer = http.createServer(app);
 
   // Single backend core shared with Cloudflare Worker (MemoryRepository in local/dev preview)
   const repo = new MemoryRepository();
@@ -94,7 +96,10 @@ async function startServer() {
 
   if (!isProduction) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'custom',
     });
     app.use(vite.middlewares);
@@ -149,7 +154,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[bepthucduong.org] Server running on http://0.0.0.0:${PORT}`);
   });
 }
