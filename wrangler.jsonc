@@ -4,46 +4,45 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-  "routes": [
-    {
-      "pattern": "bepthucduong.org",
-      "custom_domain": true
-    },
-    {
-      "pattern": "www.bepthucduong.org",
-      "custom_domain": true
-    }
-  ],
   "vars": {
     "APP_URL": "https://bepthucduong.org",
     "AI_DAILY_LIMIT": "20"
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "bepthucduong-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "CACHE",
-      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "MEDIA",
-      "bucket_name": "bepthucduong-media"
-    }
-  ],
   "triggers": {
     "crons": ["*/10 * * * *"]
   }
+
+  // Uncomment and replace with your real Cloudflare resource IDs once created
+  // (or attach bindings directly in Cloudflare Dashboard -> Worker -> Settings -> Bindings):
+  //
+  // "routes": [
+  //   { "pattern": "bepthucduong.org", "custom_domain": true },
+  //   { "pattern": "www.bepthucduong.org", "custom_domain": true }
+  // ],
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "bepthucduong-db",
+  //     "database_id": "<YOUR_D1_DATABASE_ID>",
+  //     "migrations_dir": "migrations"
+  //   }
+  // ],
+  // "kv_namespaces": [
+  //   {
+  //     "binding": "CACHE",
+  //     "id": "<YOUR_KV_NAMESPACE_ID>"
+  //   }
+  // ],
+  // "r2_buckets": [
+  //   {
+  //     "binding": "MEDIA",
+  //     "bucket_name": "bepthucduong-media"
+  //   }
+  // ]
 }

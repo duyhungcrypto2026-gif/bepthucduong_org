@@ -1,5 +1,6 @@
 import { D1Repository, KvCacheStore } from '../adapters/d1/repository';
 import type { D1Database, KVNamespace, R2Bucket } from '../adapters/d1/types';
+import { MemoryCacheStore, MemoryRepository } from '../adapters/memory/repository';
 import { createGeminiDrafter } from '../core/ai/geminiDrafter';
 import { AdminAuthGuard } from '../core/application/auth';
 import { BepThucDuongService } from '../core/application/service';
@@ -7,9 +8,9 @@ import { createApiApp } from '../core/http/app';
 import { injectSeoIntoHtml, type SeoPayload } from '../core/http/seoHtml';
 
 export interface WorkerEnv {
-  DB: D1Database;
-  CACHE: KVNamespace;
-  MEDIA: R2Bucket;
+  DB?: D1Database;
+  CACHE?: KVNamespace;
+  MEDIA?: R2Bucket;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   APP_URL?: string;
   ADMIN_TOKEN?: string;
@@ -28,9 +29,16 @@ interface CfHtmlRewriter {
   transform(response: Response): Response;
 }
 
+let fallbackRepo: MemoryRepository | null = null;
+let fallbackCache: MemoryCacheStore | null = null;
+
 function buildService(env: WorkerEnv) {
-  const repo = new D1Repository(env.DB, env.MEDIA);
-  const cache = new KvCacheStore(env.CACHE);
+  const repo = env.DB
+    ? new D1Repository(env.DB, env.MEDIA)
+    : (fallbackRepo ??= new MemoryRepository());
+  const cache = env.CACHE
+    ? new KvCacheStore(env.CACHE)
+    : (fallbackCache ??= new MemoryCacheStore());
   const dailyLimit = Number(env.AI_DAILY_LIMIT || 20) || 20;
   const drafter = createGeminiDrafter(() => env.GEMINI_API_KEY);
   const service = new BepThucDuongService(repo, cache, dailyLimit, drafter);
