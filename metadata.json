@@ -1,0 +1,6 @@
+{
+  "name": "Bếp Thực Dưỡng — Chuyên trang Thực Dưỡng Phòng Bệnh",
+  "description": "Chuyên trang kiến thức ăn uống thực dưỡng phòng bệnh mạn tính: giải thích thực phẩm theo Âm Dương, Ngũ Hành, trích dẫn y văn cổ và đối chiếu bằng chứng y học hiện đại.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
