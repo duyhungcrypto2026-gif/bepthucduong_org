@@ -13,8 +13,12 @@ import type {
   BackupSnapshotMeta,
   CacheStore,
   ClassicalMaster,
+  CompiledGuideResult,
   Condition,
   Food,
+  Guide,
+  GuideRules,
+  GuideStatus,
   Herb,
   KnowledgeLayer,
   KnowledgeUnit,
@@ -29,6 +33,7 @@ import type {
   Source,
 } from '../domain/types';
 import { checkYmylSafety, slugifyVietnamese, verifyImageMagicBytes } from '../domain/ymyl';
+import { compileLivingGuide } from '../guides/livingBookCompiler';
 
 export interface AiEditorialDraft {
   title: string;
@@ -903,5 +908,126 @@ export class BepThucDuongService {
       },
     });
     return payload;
+  }
+
+  // ---------- LIVING BOOKS (GUIDES) ----------
+
+  async listPublishedGuides(): Promise<Guide[]> {
+    return this.cached('pub:guides', () => this.repo.listGuides({ includeDrafts: false }));
+  }
+
+  async compileGuideBySlug(slug: string, baseUrl: string): Promise<CompiledGuideResult> {
+    const guide = await this.repo.getGuideBySlug(slug, false);
+    if (!guide || guide.status !== 'published') {
+      throw new NotFoundError('Không tìm thấy tài liệu cẩm nang đã xuất bản.');
+    }
+    return compileLivingGuide({
+      guide,
+      repo: this.repo,
+      cache: this.cache,
+      baseUrl,
+    });
+  }
+
+  async incrementGuideDownloadCount(slug: string): Promise<void> {
+    await this.repo.incrementGuideDownloadCount(slug);
+    await this.cache.invalidatePrefix('pub:guides');
+  }
+
+  async listAdminGuides(): Promise<Guide[]> {
+    return this.repo.listGuides({ includeDrafts: true });
+  }
+
+  async updateGuide(
+    id: string,
+    input: {
+      title?: string;
+      subtitle?: string;
+      condition_slug?: string;
+      audience?: string;
+      intro_markdown?: string;
+      kitchen_checklist?: string[];
+      kitchen_checklist_json?: string;
+      rules?: GuideRules;
+      rules_json?: string;
+      who_should_avoid?: string;
+      disclaimer?: string;
+      status?: GuideStatus;
+      reviewed_by?: string;
+      reviewed_at?: string;
+    },
+    actor = 'admin'
+  ): Promise<Guide> {
+    const existing = await this.repo.getGuideById(id);
+    if (!existing) throw new NotFoundError('Không tìm thấy tài liệu cẩm nang.');
+
+    let parsedChecklist = input.kitchen_checklist;
+    if (!parsedChecklist && typeof input.kitchen_checklist_json === 'string') {
+      try {
+        const raw = JSON.parse(input.kitchen_checklist_json);
+        if (Array.isArray(raw)) parsedChecklist = raw.map((x) => String(x));
+      } catch {
+        throw new ValidationError('kitchen_checklist_json không phải mảng JSON hợp lệ.');
+      }
+    }
+
+    let parsedRules = input.rules;
+    if (!parsedRules && typeof input.rules_json === 'string') {
+      try {
+        const raw = JSON.parse(input.rules_json);
+        if (raw && typeof raw === 'object') parsedRules = raw as GuideRules;
+      } catch {
+        throw new ValidationError('rules_json không phải đối tượng JSON hợp lệ.');
+      }
+    }
+
+    const ymyl = checkYmylSafety({
+      title: input.title ?? existing.title,
+      subtitle: input.subtitle ?? existing.subtitle,
+      audience: input.audience ?? existing.audience,
+      intro_markdown: input.intro_markdown ?? existing.intro_markdown,
+      kitchen_checklist: (parsedChecklist ?? existing.kitchen_checklist).join('\n'),
+    });
+    if (!ymyl.passed) {
+      throw new YmylConflictError(
+        'Nội dung tài liệu cẩm nang chứa cụm từ vi phạm tiêu chuẩn an toàn YMYL.',
+        ymyl.violations
+      );
+    }
+
+    const nextWhoShouldAvoid = (input.who_should_avoid ?? existing.who_should_avoid).trim();
+    if (!nextWhoShouldAvoid) {
+      throw new ValidationError('Mọi tài liệu cẩm nang bắt buộc phải có mục đối tượng cần thận trọng (who_should_avoid).');
+    }
+
+    const updated = await this.repo.updateGuide(id, {
+      title: input.title?.trim() || existing.title,
+      subtitle: input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle,
+      condition_slug: input.condition_slug !== undefined ? input.condition_slug.trim() : existing.condition_slug,
+      audience: input.audience !== undefined ? input.audience.trim() : existing.audience,
+      intro_markdown: input.intro_markdown !== undefined ? input.intro_markdown.trim() : existing.intro_markdown,
+      kitchen_checklist: parsedChecklist ?? existing.kitchen_checklist,
+      rules: parsedRules ?? existing.rules,
+      who_should_avoid: nextWhoShouldAvoid,
+      disclaimer: input.disclaimer !== undefined ? input.disclaimer.trim() : existing.disclaimer,
+      status: input.status ?? existing.status,
+      reviewed_by: input.reviewed_by?.trim() || existing.reviewed_by,
+      reviewed_at: input.reviewed_at?.trim() || new Date().toISOString().slice(0, 10),
+    });
+
+    await Promise.all([
+      this.cache.invalidatePrefix('pub:guides'),
+      this.cache.invalidatePrefix(`guide:compiled:${updated.slug}:`),
+    ]);
+
+    await this.repo.addAuditLog({
+      actor,
+      action: 'UPDATE_GUIDE',
+      entity_type: 'guide',
+      entity_id: updated.id,
+      detail: { slug: updated.slug, status: updated.status, reviewed_by: updated.reviewed_by },
+    });
+
+    return updated;
   }
 }

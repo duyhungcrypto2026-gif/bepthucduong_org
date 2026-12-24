@@ -47,7 +47,11 @@ function buildService(env: WorkerEnv) {
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: WorkerEnv,
+    ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<Response> {
     const url = new URL(request.url);
     const { service, auth } = buildService(env);
     const baseUrl = env.APP_URL || 'https://bepthucduong.org';
@@ -60,7 +64,7 @@ export default {
       url.pathname === '/llms.txt'
     ) {
       const apiApp = createApiApp({ service, auth, baseUrl });
-      return apiApp.fetch(request);
+      return apiApp.fetch(request, env, ctx as never);
     }
 
     if (!env.ASSETS) {

@@ -10,6 +10,7 @@ import {
   SEED_SEO_METADATA,
   SEED_SOURCES,
 } from '../../core/data/seedData';
+import { SEED_LIVING_GUIDES } from '../../core/data/livingGuidesSeed';
 import { NotFoundError } from '../../core/domain/errors';
 import type {
   AiJob,
@@ -23,6 +24,8 @@ import type {
   ClassicalMaster,
   Condition,
   Food,
+  Guide,
+  GuideSnapshot,
   Herb,
   KnowledgeLayer,
   KnowledgeUnit,
@@ -87,6 +90,8 @@ export class MemoryRepository implements Repository {
   private recipes: Recipe[] = structuredClone(SEED_RECIPES);
   private conditions: Condition[] = structuredClone(SEED_CONDITIONS);
   private articles: Article[] = structuredClone(SEED_ARTICLES);
+  private guides: Guide[] = structuredClone(SEED_LIVING_GUIDES);
+  private guideSnapshots: GuideSnapshot[] = [];
   private seoMeta: Map<string, SeoMetadata> = new Map(
     structuredClone(SEED_SEO_METADATA).map((m) => [m.path, m])
   );
@@ -685,5 +690,55 @@ export class MemoryRepository implements Repository {
       articles: structuredClone(this.articles),
       seo_metadata: Array.from(this.seoMeta.values()).map((m) => structuredClone(m)),
     };
+  }
+
+  async listGuides(filter?: { includeDrafts?: boolean }): Promise<Guide[]> {
+    return this.guides
+      .filter((g) => (filter?.includeDrafts ? true : g.status === 'published'))
+      .map((g) => structuredClone(g));
+  }
+
+  async getGuideBySlug(slug: string, includeDrafts = false): Promise<Guide | null> {
+    const found = this.guides.find((g) => g.slug === slug && (includeDrafts || g.status === 'published'));
+    return found ? structuredClone(found) : null;
+  }
+
+  async getGuideById(id: string): Promise<Guide | null> {
+    const found = this.guides.find((g) => g.id === id);
+    return found ? structuredClone(found) : null;
+  }
+
+  async updateGuide(id: string, patch: Partial<Guide>): Promise<Guide> {
+    const idx = this.guides.findIndex((g) => g.id === id);
+    if (idx < 0) throw new NotFoundError('Không tìm thấy tài liệu cẩm nang.');
+    const current = this.guides[idx];
+    const merged: Guide = {
+      ...current,
+      ...patch,
+      id: current.id,
+      slug: current.slug,
+      updated_at: new Date().toISOString(),
+    };
+    this.guides[idx] = merged;
+    return structuredClone(merged);
+  }
+
+  async incrementGuideDownloadCount(slug: string): Promise<void> {
+    const target = this.guides.find((g) => g.slug === slug);
+    if (target) {
+      target.download_count += 1;
+    }
+  }
+
+  async recordGuideSnapshot(snapshot: Omit<GuideSnapshot, 'id' | 'created_at'>): Promise<void> {
+    const exists = this.guideSnapshots.some(
+      (s) => s.guide_id === snapshot.guide_id && s.content_hash === snapshot.content_hash
+    );
+    if (exists) return;
+    this.guideSnapshots.unshift({
+      id: makeId('gsnap'),
+      ...snapshot,
+      created_at: new Date().toISOString(),
+    });
   }
 }

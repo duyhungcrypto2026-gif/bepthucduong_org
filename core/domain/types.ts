@@ -5,6 +5,7 @@ export type FoodNature = 'hàn' | 'lương' | 'bình' | 'ôn' | 'nhiệt';
 export type FiveElement = 'mộc' | 'hỏa' | 'thổ' | 'kim' | 'thủy';
 export type RiskLevel = 'low' | 'moderate' | 'high';
 export type ArticleStatus = 'draft' | 'review' | 'published';
+export type GuideStatus = 'draft' | 'published';
 
 export interface Source {
   id: string;
@@ -237,6 +238,68 @@ export interface QuizResultRecord {
   created_at: string;
 }
 
+export interface GuideRules {
+  include_articles_by_condition?: boolean;
+  include_foods_categories?: string[];
+  include_recipe_slugs?: string[];
+  max_articles?: number;
+  max_recipes?: number;
+}
+
+export interface Guide {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  condition_slug: string;
+  audience: string;
+  intro_markdown: string;
+  kitchen_checklist: string[];
+  rules: GuideRules;
+  who_should_avoid: string;
+  disclaimer: string;
+  status: GuideStatus;
+  version_tag: string;
+  last_content_hash: string;
+  last_compiled_at: string;
+  download_count: number;
+  reviewed_by: string;
+  reviewed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuideSnapshot {
+  id: string;
+  guide_id: string;
+  content_hash: string;
+  version_tag: string;
+  article_count: number;
+  recipe_count: number;
+  food_count: number;
+  ku_count: number;
+  r2_pdf_key: string;
+  created_at: string;
+}
+
+export interface CompiledGuideResult {
+  guide: Guide;
+  condition: Condition | null;
+  versionTag: string;
+  contentHash: string;
+  compiledAt: string;
+  cacheStatus: 'HIT' | 'MISS';
+  counts: {
+    articles: number;
+    recipes: number;
+    foods: number;
+    knowledgeUnits: number;
+    sources: number;
+  };
+  markdown: string;
+  printHtml: string;
+}
+
 export interface BackupSnapshotMeta {
   id: string;
   label: string;
@@ -356,6 +419,14 @@ export interface Repository {
   listSnapshots(): Promise<BackupSnapshotMeta[]>;
   restoreSnapshot(id: string): Promise<{ restored: BackupSnapshotMeta; indexed: number }>;
   exportBackupData(): Promise<BackupExportPayload>;
+
+  // Living Books (Guides)
+  listGuides(filter?: { includeDrafts?: boolean }): Promise<Guide[]>;
+  getGuideBySlug(slug: string, includeDrafts?: boolean): Promise<Guide | null>;
+  getGuideById(id: string): Promise<Guide | null>;
+  updateGuide(id: string, patch: Partial<Guide>): Promise<Guide>;
+  incrementGuideDownloadCount(slug: string): Promise<void>;
+  recordGuideSnapshot(snapshot: Omit<GuideSnapshot, 'id' | 'created_at'>): Promise<void>;
 }
 
 export interface CacheStore {

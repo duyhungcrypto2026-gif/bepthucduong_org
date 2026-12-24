@@ -7,6 +7,7 @@ import type {
   ClassicalMaster,
   Condition,
   Food,
+  Guide,
   Herb,
   KnowledgeUnit,
   MediaAsset,
@@ -152,6 +153,28 @@ export const api = {
       `/api/seo?path=${encodeURIComponent(path)}`
     ),
 
+  // Living Books (Public)
+  getGuides: () => requestJson<{ guides: Guide[] }>('/api/guides'),
+  getGuideDetail: (slug: string) =>
+    requestJson<{
+      guide: Guide;
+      condition: Condition | null;
+      versionTag: string;
+      contentHash: string;
+      compiledAt: string;
+      cacheStatus: 'HIT' | 'MISS';
+      counts: {
+        articles: number;
+        recipes: number;
+        foods: number;
+        knowledgeUnits: number;
+        sources: number;
+      };
+      markdown: string;
+    }>(`/api/guides/${encodeURIComponent(slug)}`),
+  getGuideDownloadUrl: (slug: string, format: 'print' | 'md' = 'print') =>
+    `/api/guides/${encodeURIComponent(slug)}/download?format=${encodeURIComponent(format)}`,
+
   // Admin Auth (token kept strictly in React memory)
   getAdminAuthStatus: () => requestJson<{ mode: 'env_token' | 'claimed' | 'needs_setup' }>('/api/admin/auth/status'),
   setupAdminPassword: (password: string) =>
@@ -275,5 +298,15 @@ export const api = {
   exportBackup: (token: string) =>
     requestJson<BackupExportPayload>('/api/admin/backups/export', {
       headers: { Authorization: `Bearer ${token}` },
+    }),
+  getAdminGuides: (token: string) =>
+    requestJson<{ guides: Guide[] }>('/api/admin/guides', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  updateAdminGuide: (token: string, id: string, payload: Record<string, unknown>) =>
+    requestJson<{ item: Guide }>(`/api/admin/guides/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 };

@@ -1063,6 +1063,15 @@ export const SEED_SEO_METADATA: SeoMetadata[] = [
     updated_at: NOW,
   },
   {
+    path: '/tai-lieu-mien-phi',
+    title: 'Thư viện Tài liệu Động Miễn Phí — Bếp Thực Dưỡng',
+    description: 'Đọc trực tuyến và tải miễn phí các cẩm nang thực dưỡng phòng bệnh tự động cập nhật bài viết, thực phẩm và công thức mới nhất.',
+    canonical_url: 'https://bepthucduong.org/tai-lieu-mien-phi',
+    noindex: false,
+    schema_type: 'CollectionPage',
+    updated_at: NOW,
+  },
+  {
     path: '/admin',
     title: 'Quản trị biên tập — Bếp Thực Dưỡng',
     description: 'Khu vực quản trị nội bộ.',

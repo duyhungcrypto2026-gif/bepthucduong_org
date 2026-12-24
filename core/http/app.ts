@@ -83,10 +83,11 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
   });
 
   app.get('/llms.txt', async (c) => {
-    const [articles, recipes, conditions] = await Promise.all([
+    const [articles, recipes, conditions, guides] = await Promise.all([
       service.listArticles({ status: 'published' }),
       service.listRecipes(),
       service.listConditions(),
+      service.listPublishedGuides(),
     ]);
     const lines = [
       '# bepthucduong.org — Chuyên trang Thực Dưỡng Phòng Bệnh',
@@ -104,9 +105,13 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
       `- [Công thức Thực Dưỡng](${normalizedBase}/cong-thuc)`,
       `- [Kho Tri Thức Y Văn Cổ](${normalizedBase}/y-van-co)`,
       `- [Phòng Bệnh Mạn Tính](${normalizedBase}/phong-benh)`,
+      `- [Thư viện Tài liệu Động Miễn Phí](${normalizedBase}/tai-lieu-mien-phi)`,
+      '',
+      '## Cẩm nang tài liệu động miễn phí',
+      ...guides.map((g) => `- [${g.title}](${normalizedBase}/tai-lieu-mien-phi/${g.slug})`),
       '',
       '## Chủ đề phòng bệnh nổi bật',
-      ...conditions.map((cond) => `- ${cond.name}: ${normalizedBase}/phong-benh`),
+      ...conditions.map((cond) => `- ${cond.name}: ${normalizedBase}/phong-benh#${cond.slug}`),
       '',
       '## Bài viết đã rà soát',
       ...articles.map((a) => `- [${a.title}](${normalizedBase}/bai-viet/${a.slug})`),
@@ -118,12 +123,13 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
   });
 
   app.get('/sitemap.xml', async (c) => {
-    const [foods, herbs, recipes, articles, masters] = await Promise.all([
+    const [foods, herbs, recipes, articles, masters, guides] = await Promise.all([
       service.listFoods(),
       service.listHerbs(),
       service.listRecipes(),
       service.listArticles({ status: 'published' }),
       service.listMasters(),
+      service.listPublishedGuides(),
     ]);
 
     const staticPaths = [
@@ -132,6 +138,7 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
       '/cong-thuc',
       '/y-van-co',
       '/phong-benh',
+      '/tai-lieu-mien-phi',
       '/cong-cu',
       '/gioi-thieu',
       '/quy-trinh-bien-tap',
@@ -147,6 +154,7 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
       ...recipes.map((r) => `${normalizedBase}/cong-thuc/${r.slug}`),
       ...articles.map((a) => `${normalizedBase}/bai-viet/${a.slug}`),
       ...masters.map((m) => `${normalizedBase}/danh-y/${m.slug}`),
+      ...guides.map((g) => `${normalizedBase}/tai-lieu-mien-phi/${g.slug}`),
     ];
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
@@ -276,6 +284,73 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
     return c.json({ saved }, 201);
   });
 
+  // ---------- LIVING BOOKS (PUBLIC) ----------
+
+  app.get('/api/guides', async (c) => {
+    const guides = await service.listPublishedGuides();
+    return c.json({ guides });
+  });
+
+  app.get('/api/guides/:slug', async (c) => {
+    const compiled = await service.compileGuideBySlug(c.req.param('slug'), normalizedBase);
+    c.header('X-Guide-Version', compiled.versionTag);
+    c.header('X-Guide-Cache', compiled.cacheStatus);
+    return c.json({
+      guide: compiled.guide,
+      condition: compiled.condition,
+      versionTag: compiled.versionTag,
+      contentHash: compiled.contentHash,
+      compiledAt: compiled.compiledAt,
+      cacheStatus: compiled.cacheStatus,
+      counts: compiled.counts,
+      markdown: compiled.markdown,
+    });
+  });
+
+  app.get('/api/guides/:slug/download', async (c) => {
+    const slug = c.req.param('slug');
+    const format = (c.req.query('format') || 'print').toLowerCase();
+    const compiled = await service.compileGuideBySlug(slug, normalizedBase);
+
+    const trackDownload = service.incrementGuideDownloadCount(slug).catch(() => {
+      // Non-fatal metric increment failure
+    });
+    try {
+      const execCtx = c.executionCtx;
+      if (execCtx && typeof execCtx.waitUntil === 'function') {
+        execCtx.waitUntil(trackDownload);
+      } else {
+        await trackDownload;
+      }
+    } catch {
+      await trackDownload;
+    }
+
+    if (format === 'md' || format === 'markdown') {
+      const safeFilename = `${compiled.guide.slug}-${compiled.versionTag}.md`.replace(/[^a-zA-Z0-9._-]/g, '-');
+      return new Response(compiled.markdown, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${safeFilename}"`,
+          'X-Guide-Version': compiled.versionTag,
+          'X-Guide-Cache': compiled.cacheStatus,
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
+
+    return new Response(compiled.printHtml, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Guide-Version': compiled.versionTag,
+        'X-Guide-Cache': compiled.cacheStatus,
+        'Cache-Control': 'public, max-age=300',
+      },
+    });
+  });
+
   app.get('/api/seo', async (c) => {
     const path = c.req.query('path') || '/';
     const allMeta = await service.listSeoMetadata();
@@ -328,6 +403,23 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
         });
       } catch {
         // Ignore missing article
+      }
+    } else if (path.startsWith('/tai-lieu-mien-phi/')) {
+      const slug = path.replace('/tai-lieu-mien-phi/', '').split('/')[0];
+      try {
+        const compiled = await service.compileGuideBySlug(slug, normalizedBase);
+        jsonLd.push({
+          '@context': 'https://schema.org',
+          '@type': 'CreativeWork',
+          name: compiled.guide.title,
+          description: compiled.guide.subtitle,
+          version: compiled.versionTag,
+          dateModified: compiled.compiledAt,
+          inLanguage: 'vi-VN',
+          isAccessibleForFree: true,
+        });
+      } catch {
+        // Ignore missing guide
       }
     } else if (path === '/phong-benh') {
       jsonLd.push({
@@ -589,6 +681,17 @@ export function createApiApp({ service, auth, baseUrl = 'https://bepthucduong.or
   app.get('/api/admin/backups/export', async (c) => {
     const payload = await service.exportBackup('admin');
     return c.json(payload);
+  });
+
+  app.get('/api/admin/guides', async (c) => {
+    const guides = await service.listAdminGuides();
+    return c.json({ guides });
+  });
+
+  app.patch('/api/admin/guides/:id', async (c) => {
+    const body = (await c.req.json()) as Parameters<BepThucDuongService['updateGuide']>[1];
+    const item = await service.updateGuide(c.req.param('id'), body, 'admin');
+    return c.json({ item });
   });
 
   return app;

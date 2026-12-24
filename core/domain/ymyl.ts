@@ -80,7 +80,8 @@ const PROHIBITED_YMYL_RULES: ProhibitedRule[] = [
 ];
 
 // Exempt defensive educational disclaimers that explicitly warn AGAINST a banned claim
-const NEGATION_CONTEXT = /(không\s+thể|không\s+nên|không\s+dùng\s+để|không\s+khuyên|tuyệt\s+đối\s+không|không\s+được|cảnh\s+báo|không\s+thay)/i;
+const NEGATION_CONTEXT =
+  /(không\s+thể|không\s+nên|không\s+dùng\s+để|không\s+khuyên|tuyệt\s+đối\s+không|không\s+được|không\s+tự\s+ý|cảnh\s+báo|không\s+thay)/i;
 
 export function checkYmylSafety(fields: Record<string, string | undefined>): {
   passed: boolean;

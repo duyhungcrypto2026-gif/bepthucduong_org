@@ -297,3 +297,128 @@ test('Admin condition creation, monitoring, and backup/rollback round-trip', asy
   const monAfter = (await afterRollbackMon.json()) as { counts: { conditions: number } };
   assert.equal(monAfter.counts.conditions, initialConditionCount);
 });
+
+test('Living Books: public list, Print/MD download, KV cache HIT/MISS, draft filtering, auto-version bump & XSS escape', async () => {
+  const token = 'living-books-admin-token-2026';
+  const { app } = makeTestApp(token);
+  const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+  // 1. Public list returns 5 published living guides
+  const listRes = await app.request('/api/guides');
+  assert.equal(listRes.status, 200);
+  const listBody = (await listRes.json()) as { guides: Array<{ slug: string; status: string }> };
+  assert.equal(listBody.guides.length, 5);
+  assert.ok(listBody.guides.some((g) => g.slug === 'cam-nang-gan-nhiem-mo-chuyen-hoa'));
+
+  // 2. Detail endpoint returns compiled stats & markdown
+  const detailRes = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa');
+  assert.equal(detailRes.status, 200);
+  const detailBody = (await detailRes.json()) as {
+    versionTag: string;
+    cacheStatus: string;
+    counts: { foods: number; recipes: number; articles: number; knowledgeUnits: number };
+    markdown: string;
+  };
+  assert.equal(detailBody.cacheStatus, 'MISS');
+  assert.match(detailBody.versionTag, /^v\d{4}\.\d{2}\.\d{2}-[a-f0-9]{6}$/);
+  assert.ok(detailBody.markdown.includes('không thay thế'));
+
+  // 3. Print download hits warm KV cache (HIT) with same X-Guide-Version and includes YMYL disclaimer
+  const printRes1 = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa/download?format=print');
+  assert.equal(printRes1.status, 200);
+  assert.ok((printRes1.headers.get('content-type') || '').includes('text/html'));
+  assert.equal(printRes1.headers.get('x-guide-cache'), 'HIT');
+  const initialVersion = printRes1.headers.get('x-guide-version');
+  assert.equal(initialVersion, detailBody.versionTag);
+  const printHtml1 = await printRes1.text();
+  assert.ok(printHtml1.includes('không thay thế'));
+  assert.ok(printHtml1.includes('thận trọng') || printHtml1.includes('Đối tượng'));
+
+  // 4. Markdown download returns attachment header & HIT
+  const mdRes = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa/download?format=md');
+  assert.equal(mdRes.status, 200);
+  assert.ok((mdRes.headers.get('content-type') || '').includes('text/markdown'));
+  assert.ok((mdRes.headers.get('content-disposition') || '').includes('.md'));
+  assert.equal(mdRes.headers.get('x-guide-cache'), 'HIT');
+
+  // 5. Creating a DRAFT article for roi-loan-chuyen-hoa must NOT change version or leak into guide
+  const draftRes = await app.request('/api/admin/articles', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      title: 'Bản nháp bí mật <script>alert("xss")</script> chưa xuất bản',
+      excerpt: 'Tóm tắt bản nháp nội bộ về rối loạn chuyển hoá.',
+      condition_slug: 'roi-loan-chuyen-hoa',
+      classic_section: 'Lớp cổ văn bản nháp.',
+      practice_section: 'Lớp thực dưỡng bản nháp.',
+      modern_section: 'Lớp y học hiện đại bản nháp.',
+      red_flags: 'Đi khám ngay khi đau hạ sườn phải hoặc vàng da.',
+      source_ids: ['src-who-diet'],
+      status: 'draft',
+    }),
+  });
+  assert.equal(draftRes.status, 201);
+  const { item: draftArticle } = (await draftRes.json()) as { item: { id: string } };
+
+  const afterDraftRes = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa/download?format=print');
+  assert.equal(afterDraftRes.headers.get('x-guide-version'), initialVersion);
+  assert.equal(afterDraftRes.headers.get('x-guide-cache'), 'HIT');
+  const afterDraftHtml = await afterDraftRes.text();
+  assert.ok(!afterDraftHtml.includes('Bản nháp bí mật'));
+
+  // 6. Publishing that article MUST change X-Guide-Version, MISS cache, include content, and escape <script>
+  const publishRes = await app.request(`/api/admin/articles/${draftArticle.id}`, {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({
+      status: 'published',
+      reviewed_by: 'Ban Biên Tập Thực Dưỡng',
+    }),
+  });
+  assert.equal(publishRes.status, 200);
+
+  const afterPublishRes = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa/download?format=print');
+  assert.equal(afterPublishRes.status, 200);
+  const bumpedVersion = afterPublishRes.headers.get('x-guide-version');
+  assert.notEqual(bumpedVersion, initialVersion, 'Expected X-Guide-Version to change when published article is added');
+  assert.equal(afterPublishRes.headers.get('x-guide-cache'), 'MISS');
+  const afterPublishHtml = await afterPublishRes.text();
+  assert.ok(afterPublishHtml.includes('Bản nháp bí mật'));
+  assert.ok(!afterPublishHtml.includes('<script>alert("xss")</script>'), 'Raw <script> tag must be HTML-escaped');
+  assert.ok(afterPublishHtml.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));
+
+  // 7. Subsequent request after publish is a KV cache HIT
+  const warmRes = await app.request('/api/guides/cam-nang-gan-nhiem-mo-chuyen-hoa/download?format=print');
+  assert.equal(warmRes.headers.get('x-guide-cache'), 'HIT');
+  assert.equal(warmRes.headers.get('x-guide-version'), bumpedVersion);
+
+  // 8. Admin guides route requires ADMIN_TOKEN and enforces YMYL safety gate
+  const unauthAdmin = await app.request('/api/admin/guides');
+  assert.equal(unauthAdmin.status, 401);
+
+  const authAdmin = await app.request('/api/admin/guides', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(authAdmin.status, 200);
+  const adminBody = (await authAdmin.json()) as { guides: Array<{ id: string }> };
+  assert.equal(adminBody.guides.length, 5);
+
+  const ymylViolation = await app.request('/api/admin/guides/guide_gan_chuyen_hoa', {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({
+      intro_markdown: 'Cẩm nang chữa khỏi bệnh 100 % và có thể ngừng thuốc Tây.',
+    }),
+  });
+  assert.equal(ymylViolation.status, 409);
+
+  const validPatch = await app.request('/api/admin/guides/guide_gan_chuyen_hoa', {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({
+      subtitle: 'Phiên bản rà soát dinh dưỡng bảo vệ gan',
+    }),
+  });
+  assert.equal(validPatch.status, 200);
+});
+

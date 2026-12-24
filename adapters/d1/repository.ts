@@ -12,6 +12,10 @@ import type {
   ClassicalMaster,
   Condition,
   Food,
+  Guide,
+  GuideRules,
+  GuideSnapshot,
+  GuideStatus,
   Herb,
   KnowledgeLayer,
   KnowledgeUnit,
@@ -930,5 +934,124 @@ export class D1Repository implements Repository {
     throw new NotFoundError(
       'Trên Cloudflare D1 production, hãy chạy scripts/d1-backup-rollback.sh hoặc wrangler d1 time-travel restore để khôi phục an toàn.'
     );
+  }
+
+  private mapGuide(row: Record<string, unknown>): Guide {
+    return {
+      id: String(row.id),
+      slug: String(row.slug),
+      title: String(row.title),
+      subtitle: String(row.subtitle ?? ''),
+      condition_slug: String(row.condition_slug ?? ''),
+      audience: String(row.audience ?? ''),
+      intro_markdown: String(row.intro_markdown ?? ''),
+      kitchen_checklist: safeJsonParse<string[]>(row.kitchen_checklist_json, []),
+      rules: safeJsonParse<GuideRules>(row.rules_json, {}),
+      who_should_avoid: String(row.who_should_avoid ?? ''),
+      disclaimer: String(row.disclaimer ?? ''),
+      status: (row.status as GuideStatus) || 'published',
+      version_tag: String(row.version_tag ?? 'v1.0.0'),
+      last_content_hash: String(row.last_content_hash ?? ''),
+      last_compiled_at: String(row.last_compiled_at ?? ''),
+      download_count: Number(row.download_count ?? 0),
+      reviewed_by: String(row.reviewed_by ?? ''),
+      reviewed_at: String(row.reviewed_at ?? ''),
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    };
+  }
+
+  async listGuides(filter?: { includeDrafts?: boolean }): Promise<Guide[]> {
+    const sql = filter?.includeDrafts
+      ? 'SELECT * FROM guides ORDER BY created_at ASC'
+      : "SELECT * FROM guides WHERE status = 'published' ORDER BY created_at ASC";
+    const res = await this.db.prepare(sql).all();
+    return res.results.map((r) => this.mapGuide(r));
+  }
+
+  async getGuideBySlug(slug: string, includeDrafts = false): Promise<Guide | null> {
+    const sql = includeDrafts
+      ? 'SELECT * FROM guides WHERE slug = ?'
+      : "SELECT * FROM guides WHERE slug = ? AND status = 'published'";
+    const row = await this.db.prepare(sql).bind(slug).first();
+    return row ? this.mapGuide(row) : null;
+  }
+
+  async getGuideById(id: string): Promise<Guide | null> {
+    const row = await this.db.prepare('SELECT * FROM guides WHERE id = ?').bind(id).first();
+    return row ? this.mapGuide(row) : null;
+  }
+
+  async updateGuide(id: string, patch: Partial<Guide>): Promise<Guide> {
+    const current = await this.getGuideById(id);
+    if (!current) throw new NotFoundError('Không tìm thấy tài liệu cẩm nang.');
+    const merged: Guide = {
+      ...current,
+      ...patch,
+      id: current.id,
+      slug: current.slug,
+      updated_at: new Date().toISOString(),
+    };
+    await this.db
+      .prepare(
+        `UPDATE guides
+         SET title = ?, subtitle = ?, condition_slug = ?, audience = ?, intro_markdown = ?,
+             kitchen_checklist_json = ?, rules_json = ?, who_should_avoid = ?, disclaimer = ?,
+             status = ?, version_tag = ?, last_content_hash = ?, last_compiled_at = ?,
+             reviewed_by = ?, reviewed_at = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(
+        merged.title,
+        merged.subtitle,
+        merged.condition_slug,
+        merged.audience,
+        merged.intro_markdown,
+        JSON.stringify(merged.kitchen_checklist),
+        JSON.stringify(merged.rules),
+        merged.who_should_avoid,
+        merged.disclaimer,
+        merged.status,
+        merged.version_tag,
+        merged.last_content_hash,
+        merged.last_compiled_at,
+        merged.reviewed_by,
+        merged.reviewed_at,
+        merged.updated_at,
+        id
+      )
+      .run();
+    return merged;
+  }
+
+  async incrementGuideDownloadCount(slug: string): Promise<void> {
+    await this.db
+      .prepare('UPDATE guides SET download_count = download_count + 1 WHERE slug = ?')
+      .bind(slug)
+      .run();
+  }
+
+  async recordGuideSnapshot(snapshot: Omit<GuideSnapshot, 'id' | 'created_at'>): Promise<void> {
+    const id = makeId('gsnap');
+    const createdAt = new Date().toISOString();
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO guide_snapshots
+         (id, guide_id, content_hash, version_tag, article_count, recipe_count, food_count, ku_count, r2_pdf_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        id,
+        snapshot.guide_id,
+        snapshot.content_hash,
+        snapshot.version_tag,
+        snapshot.article_count,
+        snapshot.recipe_count,
+        snapshot.food_count,
+        snapshot.ku_count,
+        snapshot.r2_pdf_key,
+        createdAt
+      )
+      .run();
   }
 }

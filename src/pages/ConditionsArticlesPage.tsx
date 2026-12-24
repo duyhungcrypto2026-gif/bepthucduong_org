@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Compass, UtensilsCrossed } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Compass, UtensilsCrossed } from 'lucide-react';
 import type { Article, Condition, Source } from '../../core/domain/types';
 import { MedicalSafetyBanner, formatLicenceStatus } from '../components/EditorialParts';
 import { api } from '../lib/api';
@@ -378,25 +378,24 @@ export function ArticleDetailPage({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-white border border-[#DDD7CA] rounded-md p-5 flex flex-col justify-between gap-4">
                 <div className="space-y-1.5">
                   <div className="inline-flex items-center gap-2 text-xs font-medium text-[#57534A]">
                     <Compass className="w-4 h-4 text-[#1B4D3E]" aria-hidden="true" />
-                    <span>Công cụ tham khảo miễn phí</span>
+                    <span>Công cụ tham khảo</span>
                   </div>
                   <h3 className="font-serif text-lg font-semibold text-[#1B1A17]">
-                    Trắc nghiệm thể trạng &amp; Thực đơn theo mùa
+                    Trắc nghiệm thể trạng &amp; Thực đơn mùa
                   </h3>
                   <p className="text-xs text-[#4A463E] leading-relaxed">
-                    Tự đối chiếu thiên hướng hàn — nhiệt trên trình duyệt và lọc món theo mục tiêu phòng bệnh, loại trừ
-                    nhóm cần tránh.
+                    Đối chiếu thiên hướng hàn — nhiệt trên trình duyệt và lọc món hợp mục tiêu phòng bệnh.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('/cong-cu')}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#143B2F] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#143B2F] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
                 >
                   <span>Mở bộ công cụ</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -410,19 +409,41 @@ export function ArticleDetailPage({
                     <span>Thư viện bếp Việt</span>
                   </div>
                   <h3 className="font-serif text-lg font-semibold text-[#1B1A17]">
-                    Công thức thực dưỡng nhiệt đới cân bằng
+                    Công thức thực dưỡng nhiệt đới
                   </h3>
                   <p className="text-xs text-[#4A463E] leading-relaxed">
-                    Khám phá các món cháo, canh thanh, đậu hũ hấp và trà ấm đã ghi rõ tỷ lệ, mùa phù hợp và đối tượng
-                    cần thận trọng.
+                    Khám phá món cháo, canh thanh và trà ấm kèm tỷ lệ, mùa phù hợp và đối tượng cần tránh.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('/cong-thuc')}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-[#1B1A17] bg-[#F8F6F1] border border-[#CFC8B9] hover:border-[#1B4D3E] hover:text-[#1B4D3E] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-[#1B1A17] bg-[#F8F6F1] border border-[#CFC8B9] hover:border-[#1B4D3E] hover:text-[#1B4D3E] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
                 >
-                  <span>Xem công thức món ăn</span>
+                  <span>Xem công thức</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="bg-white border border-[#DDD7CA] rounded-md p-5 flex flex-col justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-2 text-xs font-medium text-[#57534A]">
+                    <BookOpen className="w-4 h-4 text-[#1B4D3E]" aria-hidden="true" />
+                    <span>Tài liệu sống miễn phí</span>
+                  </div>
+                  <h3 className="font-serif text-lg font-semibold text-[#1B1A17]">
+                    Tải Cẩm Nang PDF (A4) / Markdown
+                  </h3>
+                  <p className="text-xs text-[#4A463E] leading-relaxed">
+                    Tự động tổng hợp bài viết, thực phẩm và công thức mới nhất theo từng nhóm phòng bệnh.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/tai-lieu-mien-phi')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-[#1B1A17] bg-[#F8F6F1] border border-[#CFC8B9] hover:border-[#1B4D3E] hover:text-[#1B4D3E] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
+                >
+                  <span>Mở thư viện cẩm nang</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>

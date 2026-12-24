@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { href: '/cong-thuc', label: 'Công thức' },
   { href: '/y-van-co', label: 'Y văn cổ' },
   { href: '/phong-benh', label: 'Phòng bệnh' },
+  { href: '/tai-lieu-mien-phi', label: 'Tài liệu' },
   { href: '/cong-cu', label: 'Công cụ' },
 ];
 
@@ -47,7 +48,8 @@ export function TopBar({ currentPath, onNavigate }: NavProps) {
               (link.href === '/thu-vien' && (currentPath.startsWith('/thuc-pham/') || currentPath.startsWith('/duoc-thao/'))) ||
               (link.href === '/cong-thuc' && currentPath.startsWith('/cong-thuc/')) ||
               (link.href === '/y-van-co' && currentPath.startsWith('/danh-y/')) ||
-              (link.href === '/phong-benh' && currentPath.startsWith('/bai-viet/'));
+              (link.href === '/phong-benh' && currentPath.startsWith('/bai-viet/')) ||
+              (link.href === '/tai-lieu-mien-phi' && currentPath.startsWith('/tai-lieu-mien-phi/'));
 
             return (
               <a
@@ -342,8 +344,13 @@ export function SiteFooter({ onNavigate }: { onNavigate: (path: string) => void 
           <div className="text-xs font-mono text-[#57534A]">TÀI NGUYÊN & QUẢN TRỊ</div>
           <ul className="space-y-2 text-[#1B1A17]">
             <li>
+              <a href="/tai-lieu-mien-phi" onClick={go('/tai-lieu-mien-phi')} className="hover:text-[#1B4D3E]">
+                Thư viện Tài liệu Động miễn phí
+              </a>
+            </li>
+            <li>
               <a href="/cong-cu" onClick={go('/cong-cu')} className="hover:text-[#1B4D3E]">
-                Trắc nghiệm thể trạng & thực đơn mùa
+                Trắc nghiệm thể trạng &amp; thực đơn mùa
               </a>
             </li>
             <li>

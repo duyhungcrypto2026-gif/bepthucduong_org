@@ -5,6 +5,7 @@ import { api } from './lib/api';
 import { AdminPage } from './pages/AdminPage';
 import { ArchivePage, MasterDetailPage } from './pages/ArchivePage';
 import { ArticleDetailPage, ConditionsPage } from './pages/ConditionsArticlesPage';
+import { GuidePreviewPage, GuidesLibraryPage } from './pages/GuidesLibraryPage';
 import { HomePage } from './pages/HomePage';
 import { FoodDetailPage, LibraryPage } from './pages/LibraryPage';
 import { RecipeDetailPage, RecipesPage } from './pages/RecipesPage';
@@ -114,6 +115,10 @@ export default function App() {
     if (currentPath === '/phong-benh') return <ConditionsPage onNavigate={navigate} />;
     if (currentPath.startsWith('/bai-viet/')) {
       return <ArticleDetailPage slug={currentPath.slice('/bai-viet/'.length)} onNavigate={navigate} />;
+    }
+    if (currentPath === '/tai-lieu-mien-phi') return <GuidesLibraryPage onNavigate={navigate} />;
+    if (currentPath.startsWith('/tai-lieu-mien-phi/')) {
+      return <GuidePreviewPage slug={currentPath.slice('/tai-lieu-mien-phi/'.length)} onNavigate={navigate} />;
     }
     if (currentPath === '/cong-cu') return <ToolsPage onNavigate={navigate} />;
     if (currentPath === '/tim-kiem') return <SearchPage onNavigate={navigate} />;
